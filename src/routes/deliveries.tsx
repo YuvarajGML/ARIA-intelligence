@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { AppShell } from "@/components/aria/AppShell";
 import type { Delivery } from "@/lib/aria/types";
 import { Mail, MessageSquare, FileText, Github, ExternalLink } from "lucide-react";
+import { getApiErrorMessage } from "@/lib/aria/client-errors";
 
 const ICON = { email: Mail, discord: MessageSquare, notion: FileText, github: Github } as const;
 
@@ -12,11 +13,29 @@ export const Route = createFileRoute("/deliveries")({
 
 function Page() {
   const [items, setItems] = useState<Delivery[]>([]);
+  const [error, setError] = useState("");
   useEffect(() => {
-    const fetchAll = () => fetch("/api/aria/deliveries").then((r) => r.json()).then((j) => setItems(j.deliveries));
-    fetchAll();
-    const t = setInterval(fetchAll, 3000);
-    return () => clearInterval(t);
+    let active = true;
+    const refresh = async () => {
+      try {
+        const response = await fetch("/api/aria/deliveries");
+        if (!response.ok) throw new Error(`Could not load deliveries (${response.status}).`);
+        const data = (await response.json()) as { deliveries: Delivery[] };
+        if (active) {
+          setItems(data.deliveries);
+          setError("");
+        }
+      } catch (cause) {
+        console.error("Could not load ARIA deliveries.", cause);
+        if (active) setError(getApiErrorMessage(cause, "Could not load deliveries."));
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 3000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, []);
 
   return (
@@ -24,8 +43,15 @@ function Page() {
       <div className="space-y-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Delivery log</h1>
-          <p className="text-sm text-muted-foreground mt-1">All channel deliveries across runs.</p>
+          <p className="text-sm text-muted-foreground mt-1">
+            Delivery results from the local server.
+          </p>
         </div>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
         {items.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
             No deliveries yet.
@@ -41,7 +67,11 @@ function Page() {
                   <div className="flex-1 min-w-0">
                     <div className="text-sm capitalize">
                       {d.channel} <span className="text-muted-foreground">·</span>{" "}
-                      <Link to="/runs/$id" params={{ id: d.runId }} className="font-mono text-xs text-primary hover:underline">
+                      <Link
+                        to="/runs/$id"
+                        params={{ id: d.runId }}
+                        className="font-mono text-xs text-primary hover:underline"
+                      >
                         {d.runId}
                       </Link>
                     </div>
@@ -53,7 +83,12 @@ function Page() {
                     {new Date(d.at).toISOString().slice(11, 19)}
                   </div>
                   {ok && d.target?.startsWith("http") && (
-                    <a href={d.target} target="_blank" rel="noreferrer" className="text-muted-foreground hover:text-primary">
+                    <a
+                      href={d.target}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-muted-foreground hover:text-primary"
+                    >
                       <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                   )}

@@ -1,13 +1,31 @@
-// Multi-agent mock engine. Server-only.
+// Multi-agent research engine. Server-only.
 // Researcher → Validator → Critic (maybe retry) → Synthesizer → Deliverer.
+import { createHash } from "node:crypto";
 import { PERSONAS } from "./personas";
 import { deliver, serperSearch } from "./connectors";
 import { pushEvent, setStatus, getRun, getReport } from "./store";
 import type { AgentName, AriaEvent, Channel, Evidence, RunRequest } from "./types";
+import {
+  assessConfidence,
+  canonicalEvidenceUrl,
+  rankEvidence,
+  type EvidenceCandidate,
+} from "./evidence-scoring";
+import { buildSubQueries } from "./search-planning";
+import {
+  getRecommendationPolicy,
+  getRetryFocus,
+  validateRecommendations,
+} from "./recommendation-policy";
+import { validateReportDraft } from "./report-validation";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const jitter = (a: number, b: number) => a + Math.random() * (b - a);
 const id = () => Math.random().toString(36).slice(2, 10);
+
+function evidenceId(url: string): string {
+  return `ev-${createHash("sha256").update(canonicalEvidenceUrl(url)).digest("hex").slice(0, 12)}`;
+}
 
 function emit(runId: string, e: Record<string, unknown> & { type: AriaEvent["type"] }) {
   pushEvent(runId, { ...(e as object), at: Date.now() } as AriaEvent);
@@ -22,45 +40,192 @@ async function thinkStream(runId: string, agent: AgentName, text: string) {
   }
 }
 
-async function callLovableAI(messages: { role: string; content: string }[], onToken: (t: string) => void) {
-  const apiKey = process.env.LOVABLE_API_KEY;
+async function callGemini(
+  systemPrompt: string,
+  userPrompt: string,
+  onToken: (token: string) => void,
+) {
+  const apiKey = process.env.GOOGLE_GEMINI_API_KEY;
   if (!apiKey) {
-    onToken("(LOVABLE_API_KEY not configured — emitting placeholder report)\n");
-    return;
+    throw new Error("GOOGLE_GEMINI_API_KEY is not configured.");
   }
-  try {
-    const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+
+  const res = await fetch(
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse",
+    {
       method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "google/gemini-2.5-flash", stream: true, messages }),
-    });
-    if (!res.ok || !res.body) {
-      onToken(`(AI gateway error ${res.status})`);
-      return;
-    }
-    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buf = "";
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += value;
-      let nl: number;
-      while ((nl = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, nl).trim();
-        buf = buf.slice(nl + 1);
-        if (!line.startsWith("data:")) continue;
-        const data = line.slice(5).trim();
-        if (data === "[DONE]") return;
-        try {
-          const j = JSON.parse(data);
-          const tok = j.choices?.[0]?.delta?.content;
-          if (tok) onToken(tok);
-        } catch { /* ignore */ }
-      }
-    }
-  } catch (err) {
-    onToken(`(AI error: ${(err as Error).message})`);
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+        generationConfig: { temperature: 0.4 },
+      }),
+    },
+  );
+  if (!res.ok) {
+    const detail = (await res.text()).slice(0, 400);
+    throw new Error(`Gemini request failed (${res.status}): ${detail || res.statusText}`);
   }
+  if (!res.body) throw new Error("Gemini returned an empty response stream.");
+
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  let receivedText = false;
+  const consumeLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("data:")) return;
+    const data = trimmed.slice(5).trim();
+    if (!data || data === "[DONE]") return;
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(data);
+    } catch {
+      throw new Error("Gemini returned malformed streaming data.");
+    }
+    if (!payload || typeof payload !== "object") return;
+    const candidates = (
+      payload as { candidates?: Array<{ content?: { parts?: Array<{ text?: unknown }> } }> }
+    ).candidates;
+    const text = candidates?.[0]?.content?.parts
+      ?.map((part) => part.text)
+      .filter((part): part is string => typeof part === "string")
+      .join("");
+    if (text) {
+      receivedText = true;
+      onToken(text);
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    buffer += value ?? "";
+    let newline = buffer.indexOf("\n");
+    while (newline >= 0) {
+      consumeLine(buffer.slice(0, newline));
+      buffer = buffer.slice(newline + 1);
+      newline = buffer.indexOf("\n");
+    }
+    if (done) break;
+  }
+  if (buffer.trim()) consumeLine(buffer);
+  if (!receivedText) throw new Error("Gemini completed without returning report text.");
+}
+
+async function callGroq(
+  systemPrompt: string,
+  userPrompt: string,
+  onToken: (token: string) => void,
+) {
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) {
+    throw new Error("GROQ_API_KEY is not configured.");
+  }
+
+  const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      temperature: 0.4,
+      stream: true,
+    }),
+  });
+
+  if (!res.ok) {
+    const detail = (await res.text()).slice(0, 400);
+    throw new Error(`Groq request failed (${res.status}): ${detail || res.statusText}`);
+  }
+  if (!res.body) throw new Error("Groq returned an empty response stream.");
+
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  let receivedText = false;
+  const consumeLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("data:")) return;
+    const data = trimmed.slice(5).trim();
+    if (!data || data === "[DONE]") return;
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(data);
+    } catch {
+      throw new Error("Groq returned malformed streaming data.");
+    }
+    if (!payload || typeof payload !== "object") return;
+    const choices = (
+      payload as {
+        choices?: Array<{ delta?: { content?: unknown } }>;
+      }
+    ).choices;
+    const text = choices?.[0]?.delta?.content;
+    if (typeof text === "string" && text) {
+      receivedText = true;
+      onToken(text);
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    buffer += value ?? "";
+    let newline = buffer.indexOf("\n");
+    while (newline >= 0) {
+      consumeLine(buffer.slice(0, newline));
+      buffer = buffer.slice(newline + 1);
+      newline = buffer.indexOf("\n");
+    }
+    if (done) break;
+  }
+  if (buffer.trim()) consumeLine(buffer);
+  if (!receivedText) throw new Error("Groq completed without returning report text.");
+}
+
+async function callReportProvider(
+  systemPrompt: string,
+  userPrompt: string,
+  onToken: (token: string) => void,
+) {
+  const hasGemini = !!process.env.GOOGLE_GEMINI_API_KEY;
+  const hasGroq = !!process.env.GROQ_API_KEY;
+
+  if (hasGemini) {
+    let text = "";
+    try {
+      await callGemini(systemPrompt, userPrompt, (token) => {
+        text += token;
+      });
+      onToken(text);
+      return "google.gemini.stream";
+    } catch (cause) {
+      if (!hasGroq) throw cause;
+      text = "";
+      await callGroq(systemPrompt, userPrompt, (token) => {
+        text += token;
+      });
+      onToken(text);
+      return "groq.openai.stream";
+    }
+  }
+
+  if (hasGroq) {
+    let text = "";
+    await callGroq(systemPrompt, userPrompt, (token) => {
+      text += token;
+    });
+    onToken(text);
+    return "groq.openai.stream";
+  }
+
+  throw new Error("No report provider is configured. Set GOOGLE_GEMINI_API_KEY or GROQ_API_KEY.");
 }
 
 export async function runAgentPipeline(runId: string, req: RunRequest) {
@@ -68,14 +233,20 @@ export async function runAgentPipeline(runId: string, req: RunRequest) {
   emit(runId, { type: "run.started", runId, topic: req.topic, persona: req.persona });
 
   const persona = PERSONAS[req.persona];
+  const policy = getRecommendationPolicy(req.persona, req.depth);
   let confidence = 0;
   let attempt = 0;
+  let failedChecks: string[] = [];
+  const candidates = new Map<string, EvidenceCandidate>();
   let evidence: Evidence[] = [];
+  let totalQueries = 0;
+  let queriesWithResults = 0;
+  let confidenceMetrics = assessConfidence([], 0, 0, req.persona);
   let verdictPassed = false;
 
   try {
     // Researcher loop with possible retry
-    while (!verdictPassed && attempt < 2) {
+    while (!verdictPassed && attempt < policy.maximumAttempts) {
       attempt++;
 
       // Researcher
@@ -84,30 +255,49 @@ export async function runAgentPipeline(runId: string, req: RunRequest) {
         runId,
         "Researcher",
         attempt === 1
-          ? `Decomposing query "${req.topic}" into ${req.depth} sub-queries for ${persona.label} persona.`
-          : `Refining queries based on critic feedback. Targeting authoritative + recent sources.`
+          ? `Building ${req.depth} ${persona.label.toLowerCase()}-focused research angles for "${req.topic}".`
+          : `Replanning searches for ${persona.label.toLowerCase()} research gaps: ${failedChecks.join(", ")}.`,
       );
 
-      const subQueries = buildSubQueries(req.topic, req.depth, attempt > 1);
+      const subQueries = buildSubQueries(
+        req.topic,
+        req.depth,
+        attempt > 1,
+        req.persona,
+        failedChecks.length ? getRetryFocus(failedChecks) : [],
+      );
       for (const q of subQueries) {
-        emit(runId, { type: "agent.tool_call", agent: "Researcher", tool: "serper.search", args: { q } });
-        const t0 = Date.now();
-        const results = await serperSearch(q, 5 + req.depth);
+        totalQueries++;
         emit(runId, {
-          type: "agent.tool_result", agent: "Researcher", tool: "serper.search",
-          ok: true, latency_ms: Date.now() - t0,
+          type: "agent.tool_call",
+          agent: "Researcher",
+          tool: "serper.search",
+          args: { q },
         });
-        for (const r of results.slice(0, 4)) {
-          const ev: Evidence = {
-            id: id(),
-            url: r.link, title: r.title, snippet: r.snippet,
+        const t0 = Date.now();
+        const results = await serperSearch(q, 5 + req.depth + (attempt > 1 ? 2 : 0));
+        if (results.length) queriesWithResults++;
+        emit(runId, {
+          type: "agent.tool_result",
+          agent: "Researcher",
+          tool: "serper.search",
+          ok: true,
+          latency_ms: Date.now() - t0,
+        });
+        for (const r of results) {
+          const candidate: EvidenceCandidate = {
+            id: evidenceId(r.link),
+            url: r.link,
+            title: r.title,
+            snippet: r.snippet,
             source: r.source ?? "web",
-            score: 0,
             publishedAt: r.date,
           };
-          evidence.push(ev);
-          emit(runId, { type: "evidence.added", evidence: ev });
-          await sleep(jitter(80, 180));
+          const canonicalUrl = canonicalEvidenceUrl(candidate.url);
+          const previous = candidates.get(canonicalUrl);
+          if (!previous || candidate.snippet.length > previous.snippet.length) {
+            candidates.set(canonicalUrl, candidate);
+          }
         }
       }
       emit(runId, { type: "agent.completed", agent: "Researcher" });
@@ -115,70 +305,204 @@ export async function runAgentPipeline(runId: string, req: RunRequest) {
 
       // Validator
       emit(runId, { type: "agent.started", agent: "Validator" });
-      await thinkStream(runId, "Validator", "Scoring sources by recency, authority, and relevance.");
-      for (const ev of evidence) {
-        const recency = ev.publishedAt
-          ? Math.max(0, 1 - (Date.now() - new Date(ev.publishedAt).getTime()) / (90 * 86400_000))
-          : 0.4;
-        const authority = /arxiv|bloomberg|ft|wsj|stratechery|a16z|nature|nytimes|reuters/.test(ev.source) ? 0.9 : 0.55;
-        const relevance = 0.5 + Math.random() * 0.5;
-        ev.score = +(0.4 * authority + 0.3 * recency + 0.3 * relevance).toFixed(2);
-      }
-      // drop weakest
-      evidence.sort((a, b) => b.score - a.score);
-      const dropped = evidence.splice(Math.max(6, evidence.length - 2));
-      emit(runId, {
-        type: "agent.tool_call", agent: "Validator", tool: "score.evidence",
-        args: { kept: evidence.length, dropped: dropped.length },
+      await thinkStream(
+        runId,
+        "Validator",
+        `Applying the ${persona.label.toLowerCase()} ranking ensemble: topic fit, source quality, freshness, and persona-specific intent; removing duplicates and balancing source domains.`,
+      );
+      const validationStarted = Date.now();
+      const ranked = rankEvidence(Array.from(candidates.values()), req.topic, Date.now(), {
+        persona: req.persona,
+        feedbackModel: req.feedbackModel,
       });
-      emit(runId, { type: "agent.tool_result", agent: "Validator", tool: "score.evidence", ok: true, latency_ms: 240 });
-      confidence = +(evidence.reduce((s, e) => s + e.score, 0) / Math.max(1, evidence.length)).toFixed(2);
+      evidence = ranked.slice(0, policy.targetEvidence);
+      const dropped = ranked.length - evidence.length;
+      confidenceMetrics = assessConfidence(evidence, totalQueries, queriesWithResults, req.persona);
+      emit(runId, {
+        type: "agent.tool_call",
+        agent: "Validator",
+        tool: "score.evidence",
+        args: {
+          candidates: candidates.size,
+          kept: evidence.length,
+          dropped,
+          model: "persona-weighted-ranking-ensemble-v1",
+          persona: req.persona,
+          depth: req.depth,
+          targetEvidence: policy.targetEvidence,
+          experts: [
+            "BM25-topic-retrieval",
+            "source-credibility",
+            "persona-recency",
+            "content-quality",
+            "persona-fit",
+            ...(req.feedbackModel ? ["feedback-trained-preference"] : []),
+          ],
+          sourceDiversification: true,
+          feedbackLearning: req.feedbackModel
+            ? {
+                enabled: true,
+                ratings: req.feedbackModel.sampleCount,
+                holdoutPairwiseAccuracy: req.feedbackModel.pairwiseAccuracy,
+                evaluatedPairs: req.feedbackModel.evaluatedPairs,
+              }
+            : { enabled: false },
+          confidenceFactors: {
+            evidenceQuality: 0.55,
+            sourceDiversity: 0.2,
+            queryCoverage: 0.15,
+            evidenceCoverage: 0.1,
+          },
+        },
+      });
+      emit(runId, {
+        type: "agent.tool_result",
+        agent: "Validator",
+        tool: "score.evidence",
+        ok: true,
+        latency_ms: Date.now() - validationStarted,
+      });
+      for (const ev of evidence) {
+        emit(runId, { type: "evidence.added", evidence: ev });
+        await sleep(jitter(40, 100));
+      }
+      confidence = confidenceMetrics.score;
       emit(runId, { type: "confidence.updated", score: confidence });
       emit(runId, { type: "agent.completed", agent: "Validator" });
       await sleep(300);
 
       // Critic
       emit(runId, { type: "agent.started", agent: "Critic" });
-      await thinkStream(runId, "Critic", "Auditing coverage, contradictions, and source diversity.");
-      const passed = attempt > 1 || (confidence >= 0.62 && Math.random() > 0.25);
-      const reasons = passed
-        ? ["Sufficient source diversity", "No major contradictions", `Confidence ${Math.round(confidence * 100)}% ≥ threshold`]
-        : ["Coverage gap on recent quarter", "Low source diversity", "Schedule refined re-research"];
+      await thinkStream(
+        runId,
+        "Critic",
+        `Checking persona-specific confidence, minimum ${policy.minimumEvidence} of ${policy.targetEvidence} sources, evidence quality, domain diversity, and ${Math.round(policy.minimumCoverage * 100)}% query coverage.`,
+      );
+      const validation = validateRecommendations(confidenceMetrics, policy);
+      const passed = validation.passed;
+      const reasons = [
+        ...validation.reasons,
+        ...(!passed
+          ? [
+              attempt < policy.maximumAttempts
+                ? `Schedule targeted retry for: ${validation.failedChecks.join(", ")}`
+                : "Retry limit reached; report is not validated",
+            ]
+          : []),
+      ];
       emit(runId, { type: "critic.verdict", verdict: { score: confidence, passed, reasons } });
       emit(runId, { type: "agent.completed", agent: "Critic" });
       verdictPassed = passed;
-      if (!passed) {
-        emit(runId, { type: "retry.scheduled", attempt: attempt + 1, reason: reasons.join("; ") });
+      if (!passed && attempt < policy.maximumAttempts) {
+        failedChecks = validation.failedChecks;
+        emit(runId, { type: "retry.scheduled", attempt, reason: reasons.join("; ") });
         await sleep(600);
       }
     }
 
     // Synthesizer
     emit(runId, { type: "agent.started", agent: "Synthesizer" });
-    await thinkStream(runId, "Synthesizer", `Drafting ${persona.label.toLowerCase()} report with ${evidence.length} validated sources.`);
+    await thinkStream(
+      runId,
+      "Synthesizer",
+      `Drafting a depth-${req.depth} ${persona.label.toLowerCase()} report with ${evidence.length} persona-ranked sources.`,
+    );
     const sourcesBlock = evidence
-      .slice(0, 8)
       .map((e, i) => `[${i + 1}] ${e.title} — ${e.source} (${e.url})`)
       .join("\n");
+    const wordBudget =
+      persona.reportWordBudget.base + req.depth * persona.reportWordBudget.perDepth;
     const userPrompt = `Topic: ${req.topic}
 
-Required sections: ${persona.sections.join(", ")}
+Persona: ${persona.label}
+Decision question: ${persona.researchQuestion}
+Research depth: ${req.depth}/5
+Required sections, in this order: ${persona.sections.join(", ")}
+
+Evidence policy:
+- Prefer: ${persona.preferredEvidence.join("; ")}
+- Disfavor: ${persona.disfavoredEvidence.join("; ")}
+- Minimum evidence score: ${persona.sourceQualityPolicy.minimumEvidenceScore}
+- Validation checklist: ${persona.validationChecklist.join(" ")}
+
+Recommendation style: ${persona.recommendationStyle}
 
 Validated sources:
 ${sourcesBlock}
 
-Write a ${persona.tone} ${persona.label} report (max ~600 words). Use markdown headings for each section. Cite sources inline as [1], [2], etc. End with a "Sources" list.`;
+Write a ${persona.tone} ${persona.label} report of approximately ${wordBudget} words, scaling detail to the requested research depth. Answer the decision question using the persona's recommendation style. Use every required section name as a Markdown heading, in order. Follow the validation checklist. Cite factual claims inline using only the supplied source numbers ([1], [2], etc.); cite every statistic, distinguish evidence from inference, and do not invent facts to fill gaps. Discuss meaningful disagreements or limitations when present. End with a "Sources" list containing the supplied titles and URLs.`;
 
-    emit(runId, { type: "agent.tool_call", agent: "Synthesizer", tool: "lovable.ai.stream", args: { model: "google/gemini-2.5-flash" } });
+    emit(runId, {
+      type: "agent.tool_call",
+      agent: "Synthesizer",
+      tool: "report.generate",
+      args: {
+        persona: req.persona,
+        depth: req.depth,
+        requiredSections: persona.sections,
+        citationValidation: true,
+      },
+    });
     const t0 = Date.now();
-    await callLovableAI(
-      [
-        { role: "system", content: persona.systemPrompt },
-        { role: "user", content: userPrompt },
-      ],
-      (tok) => emit(runId, { type: "report.chunk", token: tok })
+    let draft = "";
+    let provider = await callReportProvider(persona.systemPrompt, userPrompt, (text) => {
+      draft = text;
+    });
+    let reportValidation = validateReportDraft(
+      draft,
+      persona.sections,
+      req.persona,
+      req.depth,
+      evidence.length,
     );
-    emit(runId, { type: "agent.tool_result", agent: "Synthesizer", tool: "lovable.ai.stream", ok: true, latency_ms: Date.now() - t0 });
+    let reportAttempts = 1;
+    if (!reportValidation.passed) {
+      reportAttempts++;
+      emit(runId, {
+        type: "agent.tool_call",
+        agent: "Synthesizer",
+        tool: "report.validate.refine",
+        args: { issues: reportValidation.issues },
+      });
+      const refinementPrompt = `${userPrompt}
+
+Quality review of the previous draft:
+${reportValidation.issues.map((issue) => `- ${issue}`).join("\n")}
+
+Rewrite the complete report. Resolve every listed issue, keep all required sections, and cite only the provided sources.`;
+      let refinedDraft = "";
+      provider = await callReportProvider(persona.systemPrompt, refinementPrompt, (text) => {
+        refinedDraft = text;
+      });
+      const refinedValidation = validateReportDraft(
+        refinedDraft,
+        persona.sections,
+        req.persona,
+        req.depth,
+        evidence.length,
+      );
+      if (refinedDraft.trim()) {
+        draft = refinedDraft;
+        reportValidation = refinedValidation;
+      }
+    }
+    emit(runId, {
+      type: "report.validation",
+      passed: reportValidation.passed,
+      attempts: reportAttempts,
+      issues: reportValidation.issues,
+    });
+    for (const chunk of draft.match(/[\s\S]{1,140}/g) ?? []) {
+      emit(runId, { type: "report.chunk", token: chunk });
+      await sleep(8);
+    }
+    emit(runId, {
+      type: "agent.tool_result",
+      agent: "Synthesizer",
+      tool: provider,
+      ok: reportValidation.passed,
+      latency_ms: Date.now() - t0,
+    });
     emit(runId, { type: "agent.completed", agent: "Synthesizer" });
     await sleep(300);
 
@@ -186,16 +510,23 @@ Write a ${persona.tone} ${persona.label} report (max ~600 words). Use markdown h
     if (req.channels.length > 0) {
       emit(runId, { type: "agent.started", agent: "Deliverer" });
       const report = getReport(runId);
-      const top = evidence.slice(0, 5).map((e) => ({ title: e.title, url: e.url }));
+      const top = evidence.map((e) => ({ title: e.title, url: e.url }));
       for (const ch of req.channels) {
         emit(runId, { type: "agent.tool_call", agent: "Deliverer", tool: `${ch}.send`, args: {} });
         const t1 = Date.now();
         const out = await deliver(ch as Channel, {
-          runId, topic: req.topic, report, confidence, topEvidence: top,
+          runId,
+          topic: req.topic,
+          report,
+          confidence,
+          topEvidence: top,
         });
         emit(runId, {
-          type: "agent.tool_result", agent: "Deliverer", tool: `${ch}.send`,
-          ok: out.status === "sent", latency_ms: Date.now() - t1,
+          type: "agent.tool_result",
+          agent: "Deliverer",
+          tool: `${ch}.send`,
+          ok: out.status === "sent",
+          latency_ms: Date.now() - t1,
         });
         emit(runId, {
           type: "delivery.sent",
@@ -212,24 +543,6 @@ Write a ${persona.tone} ${persona.label} report (max ~600 words). Use markdown h
   }
 }
 
-function buildSubQueries(topic: string, depth: number, refined: boolean): string[] {
-  const base = [
-    topic,
-    `${topic} latest news 2026`,
-    `${topic} analysis`,
-    `${topic} competitors market share`,
-    `${topic} risks challenges`,
-  ];
-  if (refined) {
-    return [
-      `${topic} site:arxiv.org OR site:bloomberg.com last 90 days`,
-      `${topic} primary source 2026`,
-      `${topic} contrarian view`,
-    ].slice(0, Math.max(2, depth));
-  }
-  return base.slice(0, Math.max(2, Math.min(5, depth + 1)));
-}
-
 // Idempotent kickoff: only spawns once per run id.
 const STARTED = new Set<string>();
 export function ensureRun(runId: string, req: RunRequest) {
@@ -243,5 +556,5 @@ export function ensureRun(runId: string, req: RunRequest) {
 
 export function isStarted(runId: string) {
   const rec = getRun(runId);
-  return STARTED.has(runId) || (rec?.run.status !== "pending");
+  return STARTED.has(runId) || rec?.run.status !== "pending";
 }

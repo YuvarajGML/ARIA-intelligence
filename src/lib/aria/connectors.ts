@@ -1,4 +1,4 @@
-// Server-only connector calls. Each function fails soft.
+// Server-only connector calls.
 import type { Channel, Delivery } from "./types";
 
 const SERPER_CACHE = new Map<string, { at: number; data: SerperResult[] }>();
@@ -11,53 +11,107 @@ export interface SerperResult {
   date?: string;
 }
 
+export class SearchConnectorError extends Error {
+  constructor(
+    message: string,
+    readonly status: 502 | 503,
+  ) {
+    super(message);
+    this.name = "SearchConnectorError";
+  }
+}
+
 export async function serperSearch(query: string, num = 8): Promise<SerperResult[]> {
-  const key = `${query}::${num}`;
+  const normalizedQuery = query.trim();
+  if (!normalizedQuery) throw new Error("Search query cannot be empty.");
+  if (!Number.isInteger(num) || num < 1 || num > 20) {
+    throw new Error("Search result count must be an integer from 1 to 20.");
+  }
+
+  const key = `${normalizedQuery}::${num}`;
   const cached = SERPER_CACHE.get(key);
   if (cached && Date.now() - cached.at < 10 * 60_000) return cached.data;
 
   const apiKey = process.env.SERPER_API_KEY;
   if (!apiKey) {
-    return mockResults(query, num);
+    throw new SearchConnectorError(
+      "SERPER_API_KEY is not configured; live web search is unavailable.",
+      503,
+    );
   }
+  let res: Response;
   try {
-    const res = await fetch("https://google.serper.dev/search", {
+    res = await fetch("https://google.serper.dev/search", {
       method: "POST",
       headers: { "X-API-KEY": apiKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ q: query, num }),
+      body: JSON.stringify({ q: normalizedQuery, num }),
     });
-    if (!res.ok) throw new Error(`serper ${res.status}`);
-    const json = (await res.json()) as { organic?: SerperResult[] };
-    const data = (json.organic ?? []).slice(0, num).map((r) => ({
-      title: r.title,
-      link: r.link,
-      snippet: r.snippet,
-      source: r.source ?? new URL(r.link).hostname.replace(/^www\./, ""),
-      date: r.date,
-    }));
-    SERPER_CACHE.set(key, { at: Date.now(), data });
-    return data;
-  } catch {
-    return mockResults(query, num);
+  } catch (error) {
+    throw new SearchConnectorError(
+      `Could not reach Serper: ${error instanceof Error ? error.message : "network request failed"}`,
+      502,
+    );
   }
-}
+  if (!res.ok)
+    throw new SearchConnectorError(`Serper search failed with status ${res.status}.`, 502);
 
-function mockResults(query: string, n: number): SerperResult[] {
-  const sources = ["techcrunch.com", "arxiv.org", "bloomberg.com", "ft.com", "github.com", "stratechery.com", "a16z.com", "wsj.com"];
-  return Array.from({ length: n }, (_, i) => ({
-    title: `${query}: insight ${i + 1}`,
-    link: `https://${sources[i % sources.length]}/post-${i + 1}`,
-    snippet: `Analysis of ${query} covering recent developments, market dynamics, and forward-looking signals (#${i + 1}).`,
-    source: sources[i % sources.length],
-    date: new Date(Date.now() - i * 86400_000).toISOString(),
-  }));
+  let payload: unknown;
+  try {
+    payload = await res.json();
+  } catch {
+    throw new SearchConnectorError("Serper returned invalid JSON.", 502);
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new SearchConnectorError("Serper returned an invalid response.", 502);
+  }
+  const organicValue = (payload as { organic?: unknown }).organic;
+  if (organicValue !== undefined && !Array.isArray(organicValue)) {
+    throw new SearchConnectorError("Serper returned an invalid organic-results payload.", 502);
+  }
+  const organic = (organicValue ?? []) as Array<Partial<SerperResult> | null>;
+  const data = organic
+    .flatMap((result) => {
+      if (
+        !result ||
+        typeof result.title !== "string" ||
+        typeof result.link !== "string" ||
+        typeof result.snippet !== "string"
+      )
+        return [];
+      let url: URL;
+      try {
+        url = new URL(result.link);
+      } catch {
+        return [];
+      }
+      if (url.protocol !== "http:" && url.protocol !== "https:") return [];
+      return [
+        {
+          title: result.title,
+          link: url.toString(),
+          snippet: result.snippet,
+          source:
+            typeof result.source === "string" ? result.source : url.hostname.replace(/^www\./, ""),
+          date: typeof result.date === "string" ? result.date : undefined,
+        },
+      ];
+    })
+    .slice(0, num);
+  SERPER_CACHE.set(key, { at: Date.now(), data });
+  return data;
 }
 
 // ---- Delivery channels ----
 
 export async function deliver(
   channel: Channel,
-  payload: { runId: string; topic: string; report: string; confidence: number; topEvidence: { title: string; url: string }[] }
+  payload: {
+    runId: string;
+    topic: string;
+    report: string;
+    confidence: number;
+    topEvidence: { title: string; url: string }[];
+  },
 ): Promise<Omit<Delivery, "id" | "runId" | "at">> {
   try {
     if (channel === "discord") return await sendDiscord(payload);
@@ -66,36 +120,81 @@ export async function deliver(
     if (channel === "github") return await sendGithub(payload);
     return { channel, status: "failed", detail: "unknown channel" };
   } catch (err) {
-    return { channel, status: "failed", detail: (err as Error).message };
+    return {
+      channel,
+      status: "failed",
+      detail: err instanceof Error ? err.message : "Delivery failed unexpectedly.",
+    };
   }
 }
 
 async function sendDiscord(p: {
-  topic: string; report: string; confidence: number; topEvidence: { title: string; url: string }[];
+  topic: string;
+  report: string;
+  confidence: number;
+  topEvidence: { title: string; url: string }[];
 }): Promise<Omit<Delivery, "id" | "runId" | "at">> {
   const url = process.env.DISCORD_WEBHOOK_URL;
   if (!url) return { channel: "discord", status: "failed", detail: "DISCORD_WEBHOOK_URL not set" };
+  const fileStem =
+    p.topic
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 60) || "aria-report";
   const embed = {
-    title: `ARIA Report — ${p.topic}`,
-    description: p.report.slice(0, 1500),
+    title: `ARIA Report — ${p.topic}`.slice(0, 256),
+    description: `Confidence: ${Math.round(p.confidence * 100)}%. The complete report is attached as a Markdown file.`,
     color: 0x22d3ee,
     fields: [
-      { name: "Confidence", value: `${Math.round(p.confidence * 100)}%`, inline: true },
-      { name: "Top sources", value: p.topEvidence.slice(0, 3).map((e) => `• [${e.title.slice(0, 60)}](${e.url})`).join("\n") || "—" },
+      {
+        name: "Top sources",
+        value:
+          p.topEvidence
+            .slice(0, 3)
+            .map(
+              (e) =>
+                `• ${e.title.replace(/[\r\n]+/g, " ").slice(0, 80)} — ${new URL(e.url).hostname}`,
+            )
+            .join("\n") || "—",
+      },
     ],
     timestamp: new Date().toISOString(),
   };
+  const body = new FormData();
+  body.set(
+    "payload_json",
+    JSON.stringify({ username: "ARIA", embeds: [embed], allowed_mentions: { parse: [] } }),
+  );
+  body.set("files[0]", new Blob([p.report], { type: "text/markdown" }), `${fileStem}.md`);
   const res = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username: "ARIA", embeds: [embed] }),
+    body,
   });
-  if (!res.ok) return { channel: "discord", status: "failed", detail: `discord ${res.status}` };
+  if (!res.ok) {
+    const responseText = await res.text().catch(() => "");
+    let responseDetail = responseText;
+    try {
+      const parsed = JSON.parse(responseText) as { message?: unknown };
+      if (typeof parsed.message === "string") responseDetail = parsed.message;
+    } catch {
+      // Keep the bounded plain-text response as the failure detail.
+    }
+    const detail = responseDetail.trim().slice(0, 240) || res.statusText;
+    return {
+      channel: "discord",
+      status: "failed",
+      detail: `Discord rejected the report (${res.status})${detail ? `: ${detail}` : ""}`,
+    };
+  }
   return { channel: "discord", status: "sent", target: "webhook" };
 }
 
 async function sendEmail(p: {
-  topic: string; report: string; confidence: number; topEvidence: { title: string; url: string }[];
+  topic: string;
+  report: string;
+  confidence: number;
+  topEvidence: { title: string; url: string }[];
 }): Promise<Omit<Delivery, "id" | "runId" | "at">> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return { channel: "email", status: "failed", detail: "RESEND_API_KEY not set" };
@@ -117,38 +216,62 @@ async function sendEmail(p: {
     }),
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) return { channel: "email", status: "failed", detail: JSON.stringify(body).slice(0, 200) };
-  return { channel: "email", status: "sent", target: "delivered@resend.dev", externalId: (body as { id?: string }).id };
+  if (!res.ok)
+    return { channel: "email", status: "failed", detail: JSON.stringify(body).slice(0, 200) };
+  return {
+    channel: "email",
+    status: "sent",
+    target: "delivered@resend.dev",
+    externalId: (body as { id?: string }).id,
+  };
 }
 
 async function sendNotion(p: {
-  topic: string; report: string; confidence: number;
+  topic: string;
+  report: string;
+  confidence: number;
 }): Promise<Omit<Delivery, "id" | "runId" | "at">> {
   const apiKey = process.env.NOTION_API_KEY;
   if (!apiKey) return { channel: "notion", status: "failed", detail: "NOTION_API_KEY not set" };
-  // Without a configured parent page, we can't create. Return staged.
-  return { channel: "notion", status: "sent", target: "staged (set parent page in Settings)", detail: `${p.report.length} chars staged` };
+  return {
+    channel: "notion",
+    status: "failed",
+    detail: "Notion page creation is not implemented yet.",
+  };
 }
 
 async function sendGithub(p: {
-  topic: string; report: string;
+  topic: string;
+  report: string;
 }): Promise<Omit<Delivery, "id" | "runId" | "at">> {
   const token = process.env.GITHUB_TOKEN;
   if (!token) return { channel: "github", status: "failed", detail: "GITHUB_TOKEN not set" };
   const res = await fetch("https://api.github.com/gists", {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "User-Agent": "ARIA" },
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      "User-Agent": "ARIA",
+    },
     body: JSON.stringify({
       description: `ARIA report: ${p.topic}`,
       public: false,
       files: { "ARIA-report.md": { content: p.report } },
     }),
   });
-  const body = (await res.json().catch(() => ({}))) as { html_url?: string; id?: string; message?: string };
-  if (!res.ok) return { channel: "github", status: "failed", detail: body.message ?? `github ${res.status}` };
+  const body = (await res.json().catch(() => ({}))) as {
+    html_url?: string;
+    id?: string;
+    message?: string;
+  };
+  if (!res.ok)
+    return { channel: "github", status: "failed", detail: body.message ?? `github ${res.status}` };
   return { channel: "github", status: "sent", target: body.html_url, externalId: body.id };
 }
 
 function escapeHtml(s: string) {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+  return s.replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
+  );
 }

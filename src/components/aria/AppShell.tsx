@@ -33,7 +33,9 @@ export function AppShell({ children }: { children?: ReactNode }) {
             </div>
             <div>
               <div className="font-mono text-[15px] font-bold tracking-tight">ARIA</div>
-              <div className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Autonomous Intelligence</div>
+              <div className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
+                Autonomous Intelligence
+              </div>
             </div>
           </div>
           <nav className="px-3 py-4 flex flex-col gap-1">
@@ -59,9 +61,9 @@ export function AppShell({ children }: { children?: ReactNode }) {
             <div className="font-mono text-[10px] text-muted-foreground">
               <div className="flex items-center gap-2">
                 <span className="h-1.5 w-1.5 rounded-full bg-success animate-pulse" />
-                AGENTS ONLINE
+                LOCAL MVP
               </div>
-              <div className="mt-1">v0.1.0 · mock-engine</div>
+              <div className="mt-1">server-side keys · local runtime</div>
             </div>
           </div>
         </aside>
@@ -71,7 +73,8 @@ export function AppShell({ children }: { children?: ReactNode }) {
           <header className="sticky top-0 z-20 border-b border-border bg-background/70 backdrop-blur-md">
             <div className="px-6 py-3 flex items-center justify-between">
               <div className="font-mono text-xs text-muted-foreground tracking-wide">
-                <span className="text-primary">●</span> CONTROL ROOM <span className="text-muted-foreground/60">/</span>{" "}
+                <span className="text-primary">●</span> CONTROL ROOM{" "}
+                <span className="text-muted-foreground/60">/</span>{" "}
                 {loc.pathname === "/" ? "live runs" : loc.pathname.slice(1)}
               </div>
               <div className="font-mono text-[11px] text-muted-foreground">

@@ -1,8 +1,6 @@
-# Insight Weaver
+# ARIA — Autonomous Intelligence
 
-A modern full-stack web application built with **TanStack Start**, **React**, **TypeScript**, and **Tailwind CSS**. This project provides a foundation for building interactive, type-safe web applications.
-
-**Live Demo**: [https://6a07ebad49354371b3afaf12--frolicking-smakager-924ac0.netlify.app/](https://6a07ebad49354371b3afaf12--frolicking-smakager-924ac0.netlify.app/)
+A TanStack Start and React local MVP for live web research, evidence validation, and AI-powered reporting.
 
 ## 🚀 Tech Stack
 
@@ -22,23 +20,17 @@ A modern full-stack web application built with **TanStack Start**, **React**, **
 
 ## 📋 Prerequisites
 
-- Node.js 18+ 
-- npm, yarn, or pnpm package manager
+- Node.js 20+
+- Bun
 
 ## 🛠️ Installation
 
 ```bash
-# Clone the repository
-git clone https://github.com/YuvarajGML/insight-weaver.git
-cd insight-weaver
-
-# Install dependencies
-npm install
-# or
-yarn install
-# or
-pnpm install
+bun install
+Copy-Item .env.example .env.local
 ```
+
+Add your Serper key and at least one report provider key (`GOOGLE_GEMINI_API_KEY` or `GROQ_API_KEY`) to `.env.local`. Never commit or share the file.
 
 ## 📚 Available Scripts
 
@@ -65,17 +57,14 @@ npm run format
 ## 🏗️ Project Structure
 
 ```
-insight-weaver/
+ARIA-intelligence/
 ├── src/
-│   ├── components/      # React components
-│   ├── routes/          # TanStack Router routes
-│   ├── api/             # API handlers
-│   └── utils/           # Utility functions
-├── public/              # Static assets
-├── package.json         # Project dependencies
-├── tsconfig.json        # TypeScript configuration
-├── vite.config.ts       # Vite configuration
-└── tailwind.config.js   # Tailwind CSS configuration
+│   ├── components/      # React UI and ARIA components
+│   ├── routes/          # Pages and server API routes
+│   └── lib/aria/        # Research pipeline, connectors, and run state
+├── .env.example         # Required server environment variables
+├── package.json
+└── vite.config.ts
 ```
 
 ## 🎨 UI Components
@@ -94,21 +83,25 @@ All components are styled with Tailwind CSS for a consistent design system.
 ## 📦 Key Dependencies
 
 ### Core
+
 - `@tanstack/react-start` - Full-stack framework
 - `@tanstack/react-router` - Type-safe routing
 - `@tanstack/react-query` - Server state management
 
 ### UI & Forms
+
 - `@radix-ui/*` - Accessible component library
 - `react-hook-form` - Flexible form handling
 - `zod` - TypeScript-first schema validation
 - `tailwindcss` - Utility-first CSS framework
 
 ### Data & Visualization
+
 - `recharts` - Composable charting library
 - `@supabase/supabase-js` - Database and auth
 
 ### Utilities
+
 - `date-fns` - Date manipulation
 - `lucide-react` - Icon library
 - `class-variance-authority` - Component variants
@@ -116,48 +109,43 @@ All components are styled with Tailwind CSS for a consistent design system.
 
 ## 🚀 Getting Started
 
-1. **Set up environment variables** (if needed):
-   ```bash
-   # Create a .env.local file with your configuration
-   VITE_SUPABASE_URL=your_supabase_url
-   VITE_SUPABASE_ANON_KEY=your_supabase_key
-   ```
+1. **Start the development server**:
 
-2. **Start the development server**:
    ```bash
    npm run dev
    ```
 
-3. **Open your browser**:
+2. **Open your browser**:
    - Navigate to `http://localhost:5173` (or the port shown in terminal)
-
-4. **Start building**:
-   - Add routes in `src/routes/`
-   - Create components in `src/components/`
-   - Extend the UI with more Radix components as needed
 
 ## 🔧 Configuration
 
 ### TypeScript
+
 - Configured with strict mode enabled
 - Full type safety across the application
 
 ### Tailwind CSS
+
 - Extended with custom animations and plugins
 - Tailwind UI integration ready
 
 ### ESLint & Prettier
+
 - Ensures code quality and consistency
 - Run `npm run format` to auto-format code
 
-## 🌐 Deployment
-
-Visit the live application: [https://6a07ebad49354371b3afaf12--frolicking-smakager-924ac0.netlify.app/](https://6a07ebad49354371b3afaf12--frolicking-smakager-924ac0.netlify.app/)
+## 🌐 Local MVP
 
 ```bash
-npm run build
-# Deploy to Netlify
+npm run dev
 ```
+
+Open the local URL printed by Vite (normally `http://localhost:5173`). Serper retrieves web results and Gemini 3.8 Flash generates the report. Discord and GitHub delivery are optional integrations.
+
+Evidence is canonicalized and deduplicated, ranked with corpus-aware BM25 retrieval, and fused across persona-weighted credibility, freshness, quality, and persona-fit experts using reciprocal-rank fusion. Final selection limits publisher concentration when alternatives are available. Student searches target IEEE, ACM, arXiv, university, and research sources; founder searches target financial/business publications, company investor relations, and market sources; investor searches target filings and financial publications. Ratings on each run train a pairwise preference ranker separately for each persona, with a chronological holdout pairwise-accuracy check. Feedback is stored only in the current browser and is not shared across users. Research depth and persona also determine evidence targets and validation/retry thresholds. Reports receive section, citation, and depth checks with one refinement pass. Reports render as Markdown in the app. Use **Save as PDF** on a completed report, then choose **Save as PDF** in the browser print dialog; Discord delivery attaches the complete report as a `.md` file.
+
+Netlify Drop is static-only and cannot run this app's server routes. Do not upload `.env.local` or put API keys in browser code. To host the live version publicly, use a server-capable deployment configured for TanStack Start server routes.
 
 ## 📖 Documentation
 

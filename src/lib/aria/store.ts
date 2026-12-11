@@ -6,6 +6,7 @@ interface RunRecord {
   events: AriaEvent[];
   deliveries: Delivery[];
   report: string;
+  evidenceIds: Set<string>;
   // optional listeners for live tail
   listeners: Set<(e: AriaEvent) => void>;
 }
@@ -15,7 +16,14 @@ if (!g.__ariaStore) g.__ariaStore = new Map();
 const store = g.__ariaStore;
 
 export function createRun(run: Run): RunRecord {
-  const rec: RunRecord = { run, events: [], deliveries: [], report: "", listeners: new Set() };
+  const rec: RunRecord = {
+    run,
+    events: [],
+    deliveries: [],
+    report: "",
+    evidenceIds: new Set(),
+    listeners: new Set(),
+  };
   store.set(run.id, rec);
   return rec;
 }
@@ -35,10 +43,17 @@ export function pushEvent(id: string, e: AriaEvent) {
   if (!rec) return;
   rec.events.push(e);
   // mutate run snapshot
-  if (e.type === "evidence.added") rec.run.evidenceCount++;
+  if (e.type === "evidence.added" && !rec.evidenceIds.has(e.evidence.id)) {
+    rec.evidenceIds.add(e.evidence.id);
+    rec.run.evidenceCount = rec.evidenceIds.size;
+  }
   if (e.type === "confidence.updated") rec.run.confidence = e.score;
   if (e.type === "critic.verdict") rec.run.verdict = e.verdict;
-  if (e.type === "retry.scheduled") rec.run.retries = e.attempt;
+  if (e.type === "retry.scheduled") {
+    rec.run.retries = e.attempt;
+    rec.evidenceIds.clear();
+    rec.run.evidenceCount = 0;
+  }
   if (e.type === "report.chunk") {
     rec.report += e.token;
     rec.run.reportPreview = rec.report.slice(0, 280);
