@@ -25,6 +25,8 @@ import {
 } from "@/lib/aria/feedback-ranker";
 import type { FeedbackRankingModel } from "@/lib/aria/types";
 
+const MIN_EVALUATED_PAIRS_FOR_ACCURACY = 10;
+
 export const Route = createFileRoute("/runs/$id")({
   component: Page,
 });
@@ -235,7 +237,11 @@ function Page() {
             </div>
             <p className="mb-3 text-[10px] text-muted-foreground">
               {feedbackModel
-                ? `Personal ranker active · ${feedbackModel.positiveCount} useful / ${feedbackModel.negativeCount} not useful ratings · holdout pairwise accuracy ${Math.round(feedbackModel.pairwiseAccuracy * 100)}% (${feedbackModel.evaluatedPairs} pairs)`
+                ? `Personal ranker active · ${feedbackModel.positiveCount} useful / ${feedbackModel.negativeCount} not useful ratings · ${
+                    feedbackModel.evaluatedPairs < MIN_EVALUATED_PAIRS_FOR_ACCURACY
+                      ? `early holdout estimate ${Math.round(feedbackModel.pairwiseAccuracy * 100)}% (${feedbackModel.evaluatedPairs} pair${feedbackModel.evaluatedPairs === 1 ? "" : "s"}; collect more ratings for a meaningful estimate)`
+                      : `holdout pairwise accuracy ${Math.round(feedbackModel.pairwiseAccuracy * 100)}% (${feedbackModel.evaluatedPairs} pairs)`
+                  }`
                 : "Rate sources for this persona. Personal ranking activates after at least 3 useful and 3 not-useful ratings on this browser."}
             </p>
             <button

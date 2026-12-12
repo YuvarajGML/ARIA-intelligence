@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { PERSONAS } from "@/lib/aria/personas";
 import { createRun, listRuns } from "@/lib/aria/store";
 import { ensureRun } from "@/lib/aria/engine";
+import { normalizeFeedbackModel } from "@/lib/aria/feedback-ranker";
 import type { Run, RunRequest } from "@/lib/aria/types";
 
 export const Route = createFileRoute("/api/aria/runs")({
@@ -20,6 +21,7 @@ export const Route = createFileRoute("/api/aria/runs")({
         const channels = (body.channels ?? []).filter((c) =>
           ["email", "discord", "notion", "github"].includes(c),
         );
+        const feedbackModel = normalizeFeedbackModel(body.feedbackModel, persona);
         const id = `run_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
         const run: Run = {
           id,
@@ -34,7 +36,13 @@ export const Route = createFileRoute("/api/aria/runs")({
           retries: 0,
         };
         createRun(run);
-        ensureRun(id, { topic, persona, depth, channels });
+        ensureRun(id, {
+          topic,
+          persona,
+          depth,
+          channels,
+          ...(feedbackModel ? { feedbackModel } : {}),
+        });
         return Response.json({ run });
       },
     },

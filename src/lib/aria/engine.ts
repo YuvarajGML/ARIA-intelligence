@@ -11,7 +11,7 @@ import {
   rankEvidence,
   type EvidenceCandidate,
 } from "./evidence-scoring";
-import { buildSubQueries } from "./search-planning";
+import { rankAdaptiveQueries, type SearchOutcome } from "./search-planning";
 import {
   getRecommendationPolicy,
   getRetryFocus,
@@ -25,6 +25,20 @@ const id = () => Math.random().toString(36).slice(2, 10);
 
 function evidenceId(url: string): string {
   return `ev-${createHash("sha256").update(canonicalEvidenceUrl(url)).digest("hex").slice(0, 12)}`;
+}
+
+function getMostCommonDomains(candidates: Map<string, EvidenceCandidate>): string[] {
+  const counts = new Map<string, number>();
+  for (const candidate of candidates.values()) {
+    const domain = new URL(candidate.url).hostname.toLowerCase().replace(/^www\./, "");
+    counts.set(domain, (counts.get(domain) ?? 0) + 1);
+  }
+  return Array.from(counts)
+    .sort(
+      ([domainA, countA], [domainB, countB]) => countB - countA || domainA.localeCompare(domainB),
+    )
+    .slice(0, 3)
+    .map(([domain]) => domain);
 }
 
 function emit(runId: string, e: Record<string, unknown> & { type: AriaEvent["type"] }) {
@@ -243,6 +257,8 @@ export async function runAgentPipeline(runId: string, req: RunRequest) {
   let queriesWithResults = 0;
   let confidenceMetrics = assessConfidence([], 0, 0, req.persona);
   let verdictPassed = false;
+  const searchedQueries = new Set<string>();
+  const searchOutcomes: SearchOutcome[] = [];
 
   try {
     // Researcher loop with possible retry
@@ -255,27 +271,49 @@ export async function runAgentPipeline(runId: string, req: RunRequest) {
         runId,
         "Researcher",
         attempt === 1
-          ? `Building ${req.depth} ${persona.label.toLowerCase()}-focused research angles for "${req.topic}".`
-          : `Replanning searches for ${persona.label.toLowerCase()} research gaps: ${failedChecks.join(", ")}.`,
+          ? `Selecting up to ${req.depth} ${persona.label.toLowerCase()} research angles for "${req.topic}", updating after each search.`
+          : `Replanning for ${persona.label.toLowerCase()} research gaps: ${failedChecks.join(", ")}; updating expected information gain after each search.`,
       );
 
-      const subQueries = buildSubQueries(
-        req.topic,
-        req.depth,
-        attempt > 1,
-        req.persona,
-        failedChecks.length ? getRetryFocus(failedChecks) : [],
-      );
-      for (const q of subQueries) {
+      for (let queryIndex = 0; queryIndex < req.depth; queryIndex++) {
+        const resultLimit = 5 + req.depth + (attempt > 1 ? 2 : 0);
+        const plannedQuery = rankAdaptiveQueries(req.topic, req.persona, attempt > 1, {
+          evidence: Array.from(candidates.values()),
+          failedChecks,
+          retryFocus: getRetryFocus(failedChecks),
+          previousQueries: Array.from(searchedQueries),
+          searchOutcomes,
+          excludeDomains: failedChecks.includes("source-diversity")
+            ? getMostCommonDomains(candidates)
+            : [],
+          maxResultsPerQuery: resultLimit,
+        })[0];
+        if (!plannedQuery) break;
+
+        const q = plannedQuery.query;
+        searchedQueries.add(q);
         totalQueries++;
+        const evidenceCountBefore = candidates.size;
+        const domainsBefore = new Set(
+          Array.from(candidates.values(), (candidate) =>
+            new URL(candidate.url).hostname.toLowerCase().replace(/^www\./, ""),
+          ),
+        );
         emit(runId, {
           type: "agent.tool_call",
           agent: "Researcher",
           tool: "serper.search",
-          args: { q },
+          args: {
+            q,
+            planner: "adaptive-information-gain-v1",
+            expectedInformationGain: plannedQuery.expectedInformationGain,
+            estimatedCost: plannedQuery.estimatedCost,
+            costUnit: "Serper search request",
+            rationale: plannedQuery.rationale,
+          },
         });
         const t0 = Date.now();
-        const results = await serperSearch(q, 5 + req.depth + (attempt > 1 ? 2 : 0));
+        const results = await serperSearch(q, resultLimit);
         if (results.length) queriesWithResults++;
         emit(runId, {
           type: "agent.tool_result",
@@ -299,6 +337,17 @@ export async function runAgentPipeline(runId: string, req: RunRequest) {
             candidates.set(canonicalUrl, candidate);
           }
         }
+        const newDomains = new Set(
+          Array.from(candidates.values(), (candidate) =>
+            new URL(candidate.url).hostname.toLowerCase().replace(/^www\./, ""),
+          ),
+        );
+        searchOutcomes.push({
+          query: q,
+          newEvidenceCount: candidates.size - evidenceCountBefore,
+          newDomainCount: Array.from(newDomains).filter((domain) => !domainsBefore.has(domain))
+            .length,
+        });
       }
       emit(runId, { type: "agent.completed", agent: "Researcher" });
       await sleep(300);
