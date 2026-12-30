@@ -42,9 +42,9 @@ export function ContestableGraphPanel({ graph }: { graph: QBAFGraph }) {
   const claim = draft.nodes.find((node) => node.id === draft.claimId);
 
   return (
-    <div className="rounded-xl border border-border bg-card/60 p-4">
+    <div className="rounded-md border border-border bg-card p-5">
       <div className="mb-3">
-        <div className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+        <div className="text-[15px] text-foreground">
           Contestable argument graph
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
@@ -52,7 +52,7 @@ export function ContestableGraphPanel({ graph }: { graph: QBAFGraph }) {
         </p>
       </div>
       {claim && (
-        <div className="mb-3 rounded-lg border border-border p-3">
+        <div className="mb-3 border-y border-border py-3">
           <div className="flex items-center justify-between gap-3">
             <span className="line-clamp-2 text-sm font-medium">{claim.label}</span>
             <span
@@ -78,10 +78,7 @@ export function ContestableGraphPanel({ graph }: { graph: QBAFGraph }) {
               {evidenceNodes.map((node) => {
                 const edge = draft.edges.find((candidate) => candidate.from === node.id);
                 return (
-                  <div
-                    key={node.id}
-                    className="flex items-center gap-3 rounded-md border border-border p-2"
-                  >
+                  <div key={node.id} className="flex items-center gap-3 border-t border-border py-3 first:border-t-0">
                     <Switch
                       checked={!node.muted}
                       onCheckedChange={(checked) => setMuted(node.id, !checked)}

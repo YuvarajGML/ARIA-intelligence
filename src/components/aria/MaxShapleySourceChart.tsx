@@ -22,12 +22,14 @@ export function MaxShapleySourceChart({
         domain = item.source;
       }
     }
+    const lowerBound = interval?.p05SharePct ?? score.sharePct;
+    const upperBound = interval?.p95SharePct ?? score.sharePct;
     return {
       domain,
       sharePct: score.sharePct,
       range: [
-        Math.max(0, interval?.p05SharePct ?? score.sharePct),
-        Math.max(0, interval?.p95SharePct ?? score.sharePct),
+        Math.max(0, score.sharePct - lowerBound),
+        Math.max(0, upperBound - score.sharePct),
       ],
       uniqueKeypoints: score.uniqueKeypoints,
       rankTie: unstable.has(score.sourceId),
@@ -51,13 +53,16 @@ export function MaxShapleySourceChart({
         <div className="h-64">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data} layout="vertical" margin={{ left: 18, right: 18 }}>
-              <XAxis type="number" domain={[0, "auto"]} tickFormatter={(value) => `${value}%`} />
+              <XAxis type="number" domain={[0, 100]} tickFormatter={(value) => `${value}%`} />
               <YAxis type="category" dataKey="domain" width={110} tick={{ fontSize: 10 }} />
               <Tooltip
                 formatter={(value: number | string, name: string) => [
                   name === "sharePct" ? `${Number(value).toFixed(1)}%` : value,
                   name === "sharePct" ? "Credit" : name,
                 ]}
+                contentStyle={{ color: "#161A1D" }}
+                labelStyle={{ color: "#161A1D" }}
+                itemStyle={{ color: "#161A1D" }}
               />
               <Bar dataKey="sharePct" fill="hsl(var(--primary))" radius={[0, 4, 4, 0]}>
                 <ErrorBar dataKey="range" width={5} stroke="hsl(var(--foreground))" />

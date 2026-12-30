@@ -1,47 +1,56 @@
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@/lib/aria/types";
-import { CheckCircle2, Loader2, AlertTriangle, Activity } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import { PERSONAS } from "@/lib/aria/personas";
+
+function formatRunTime(value: string) {
+  const date = new Date(value);
+  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  const today = new Date();
+  return date.toDateString() === today.toDateString()
+    ? time
+    : `${date.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
+}
+
+function statusLabel(status: Run["status"]) {
+  if (status === "pending") return "Queued";
+  return status.charAt(0).toUpperCase() + status.slice(1);
+}
 
 export function RunCard({ run }: { run: Run }) {
   const Icon =
     run.status === "completed" ? CheckCircle2 :
     run.status === "failed" ? AlertTriangle :
     run.status === "running" ? Loader2 : Activity;
-  const color =
+  const statusColor =
     run.status === "completed" ? "text-success" :
     run.status === "failed" ? "text-destructive" :
     run.status === "running" ? "text-primary" : "text-muted-foreground";
+
   return (
-    <Link
-      to="/runs/$id"
-      params={{ id: run.id }}
-      className="block rounded-lg border border-border bg-card/60 hover:bg-card transition-colors p-4 group"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 mb-1">
-            <Icon className={`h-3.5 w-3.5 ${color} ${run.status === "running" ? "animate-spin" : ""}`} />
-            <span className={`font-mono text-[10px] uppercase tracking-wider ${color}`}>{run.status}</span>
-            <span className="font-mono text-[10px] text-muted-foreground/70">· {PERSONAS[run.persona].label}</span>
+    <Link to="/runs/$id" params={{ id: run.id }} className="block py-4 text-left hover:text-foreground">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_110px_100px_140px] sm:items-center">
+        <div className="min-w-0">
+          <div className={`mb-1 flex items-center gap-2 text-[13px] ${statusColor}`}>
+            <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{statusLabel(run.status)}</span>
+            {run.retries > 0 && <span className="text-muted-foreground">· {run.retries} retry{run.retries === 1 ? "" : "ies"}</span>}
           </div>
-          <div className="font-medium text-sm group-hover:text-primary transition-colors truncate">{run.topic}</div>
-          {run.reportPreview && (
-            <div className="text-xs text-muted-foreground mt-1 line-clamp-2">{run.reportPreview}</div>
-          )}
+          <div className="truncate text-[15px] font-medium text-foreground">{run.topic}</div>
+          {run.reportPreview && <div className="mt-1 truncate text-[13px] text-muted-foreground">{run.reportPreview}</div>}
         </div>
-        <div className="text-right shrink-0">
-          <div className="font-mono text-xs">
-            <span className={run.confidence >= 0.7 ? "text-success" : run.confidence >= 0.5 ? "text-warn" : "text-muted-foreground"}>
-              {Math.round(run.confidence * 100)}%
-            </span>
-          </div>
-          <div className="font-mono text-[10px] text-muted-foreground">
-            {run.evidenceCount} src · {run.retries > 0 && `${run.retries} retry · `}
-            {new Date(run.createdAt).toISOString().slice(11, 19)}
-          </div>
+        <div className="text-[13px] text-muted-foreground">{PERSONAS[run.persona].label}</div>
+        <div className="text-[13px]">
+          <span className={run.confidence >= 0.7 ? "text-success" : run.confidence >= 0.5 ? "text-warn" : "text-muted-foreground"}>
+            {Math.round(run.confidence * 100)}
+          </span>
+          <span className="ml-1 text-muted-foreground">confidence</span>
+        </div>
+        <div className="text-[13px] text-muted-foreground">
+          {run.evidenceCount} sources · <span className="font-mono">{formatRunTime(run.createdAt)}</span>
         </div>
       </div>
     </Link>
   );
 }
+

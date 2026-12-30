@@ -3,20 +3,28 @@ import type { AriaEvent } from "@/lib/aria/types";
 
 export function LiveEventLog({ events }: { events: AriaEvent[] }) {
   const ref = useRef<HTMLDivElement>(null);
+  const shouldStickToBottom = useRef(true);
   const visibleEvents = events.filter((event) => event.type !== "report.validation");
   useEffect(() => {
-    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
+    if (ref.current && shouldStickToBottom.current) ref.current.scrollTop = ref.current.scrollHeight;
   }, [visibleEvents.length]);
 
   return (
-    <div className="rounded-xl border border-border bg-background/80 relative scanlines overflow-hidden">
+    <div className="relative overflow-hidden rounded-md border border-border bg-background">
       <div className="px-4 py-2 border-b border-border flex items-center justify-between">
-        <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-          event stream
+        <span className="text-[13px] text-muted-foreground">
+          Activity
         </span>
-        <span className="font-mono text-[10px] text-primary">{visibleEvents.length} events</span>
+        <span className="text-[13px] text-primary">{visibleEvents.length} events</span>
       </div>
-      <div ref={ref} className="p-4 font-mono text-[11px] h-72 overflow-y-auto leading-relaxed">
+      <div
+        ref={ref}
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          shouldStickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
+        }}
+        className="h-72 overflow-y-auto p-4 font-mono text-[13px] leading-relaxed"
+      >
         {visibleEvents.map((e, i) => (
           <div key={i} className="flex gap-2">
             <span className="text-muted-foreground/50 shrink-0">

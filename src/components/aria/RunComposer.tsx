@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { PERSONA_LIST } from "@/lib/aria/personas";
+import { PERSONAS, PERSONA_LIST } from "@/lib/aria/personas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
@@ -14,12 +14,7 @@ import {
   trainFeedbackModel,
 } from "@/lib/aria/feedback-ranker";
 import { readActivePairwiseState } from "@/lib/aria/activeMargin";
-import { Github, Loader2, MessageSquare, RotateCcw, Sparkles, type LucideIcon } from "lucide-react";
-
-const CHANNELS: { id: Channel; label: string; icon: LucideIcon }[] = [
-  { id: "discord", label: "Discord", icon: MessageSquare },
-  { id: "github", label: "GitHub", icon: Github },
-];
+import { Loader2, RotateCcw } from "lucide-react";
 
 export function RunComposer({
   initialTopic = "",
@@ -38,7 +33,7 @@ export function RunComposer({
   const [feedbackStorageIssue, setFeedbackStorageIssue] = useState(false);
   const evidenceTarget = getRecommendationPolicy(persona, depth).targetEvidence;
 
-  async function go(useBaseline = false) {
+  async function startRun(useBaseline = false) {
     if (!topic.trim()) return;
     setBusy(true);
     setError("");
@@ -49,28 +44,19 @@ export function RunComposer({
       if (!useBaseline) {
         try {
           feedbackModel = trainFeedbackModel(readEvidenceFeedback(), persona);
-          const activeState = readActivePairwiseState(persona);
-          activePairwiseWeights = normalizePairwiseWeights(activeState.weights);
+          activePairwiseWeights = normalizePairwiseWeights(readActivePairwiseState(persona).weights);
         } catch (cause) {
           console.error("Could not load personalized ARIA ranking feedback.", cause);
           setFeedbackStorageIssue(true);
-          setError(
-            "Saved ranking feedback could not be loaded. Reset it, or continue with the standard ranker.",
-          );
+          setError("Saved ranking feedback could not be loaded. Reset it, or continue with the standard ranker.");
           return;
         }
       }
+
       const response = await fetch("/api/aria/runs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          topic,
-          persona,
-          depth,
-          channels,
-          feedbackModel,
-          activePairwiseWeights,
-        }),
+        body: JSON.stringify({ topic, persona, depth, channels, feedbackModel, activePairwiseWeights }),
       });
       if (!response.ok) throw new Error(await response.text());
       const data = (await response.json()) as { run: Run };
@@ -83,29 +69,22 @@ export function RunComposer({
   }
 
   return (
-    <div className="rounded-xl border border-border bg-card/60 backdrop-blur-sm p-5 relative overflow-hidden">
-      <div className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-primary/15 blur-3xl pointer-events-none" />
-      <div className="flex items-center gap-2 mb-4">
-        <Sparkles className="h-4 w-4 text-primary" />
-        <h2 className="font-mono text-sm tracking-wide uppercase text-primary">
-          New autonomous run
-        </h2>
-      </div>
+    <div className="border-y border-border py-6">
+      <h1 className="text-[30px] font-semibold leading-tight tracking-tight text-foreground">
+        What should ARIA research?
+      </h1>
 
       <Input
         value={topic}
-        onChange={(e) => setTopic(e.target.value)}
-        placeholder="Topic — e.g. 'state of AI agents Q2 2026'"
-        className="bg-background/60 border-border h-12 text-base"
-        onKeyDown={(e) => e.key === "Enter" && go()}
+        onChange={(event) => setTopic(event.target.value)}
+        placeholder="Enter a research topic"
+        className="mt-5 h-11 border-input bg-input text-[15px] text-foreground placeholder:text-muted-foreground"
+        onKeyDown={(event) => event.key === "Enter" && void startRun()}
       />
-      {error && (
-        <p role="alert" className="mt-2 text-sm text-destructive">
-          {error}
-        </p>
-      )}
+
+      {error && <p role="alert" className="mt-2 text-[13px] text-destructive">{error}</p>}
       {feedbackStorageIssue && (
-        <div className="mt-2 flex flex-wrap gap-3">
+        <div className="mt-2 flex flex-wrap gap-3 text-[13px]">
           <button
             type="button"
             onClick={() => {
@@ -117,50 +96,47 @@ export function RunComposer({
                 setError(getApiErrorMessage(cause, "Could not clear saved ranking feedback."));
               }
             }}
-            className="inline-flex items-center gap-1 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+            className="inline-flex items-center gap-1 text-muted-foreground underline underline-offset-2 hover:text-foreground"
           >
-            <RotateCcw className="h-3 w-3" />
-            Reset saved ranking feedback
+            <RotateCcw className="h-3 w-3" /> Reset saved ranking feedback
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void go(true)}
-            className="text-xs text-primary underline underline-offset-2 disabled:opacity-50"
-          >
+          <button type="button" disabled={busy} onClick={() => void startRun(true)} className="text-primary underline underline-offset-2 disabled:opacity-50">
             Continue without personal ranking
           </button>
         </div>
       )}
 
-      <div className="grid md:grid-cols-3 gap-5 mt-5">
+      <div className="mt-6 grid gap-6 md:grid-cols-[1.2fr_0.8fr]">
         <div>
-          <div className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">
-            Persona
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {PERSONA_LIST.filter((p) => p.id !== "custom").map((p) => (
+          <div className="mb-2 text-[13px] font-medium text-foreground">Persona</div>
+          <div className="flex border border-border">
+            {PERSONA_LIST.filter((item) => item.id !== "custom").map((item) => (
               <button
-                key={p.id}
-                onClick={() => setPersona(p.id)}
-                aria-pressed={persona === p.id}
-                className={`text-left rounded-md px-3 py-2 text-xs border transition-colors ${
-                  persona === p.id
-                    ? "border-primary/60 bg-primary/10 text-foreground"
-                    : "border-border bg-background/40 text-muted-foreground hover:text-foreground hover:border-border"
+                key={item.id}
+                type="button"
+                onClick={() => setPersona(item.id)}
+                aria-pressed={persona === item.id}
+                className={`flex-1 border-r border-border px-3 py-2 text-left text-[15px] last:border-r-0 ${
+                  persona === item.id ? "bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <div className="font-medium">{p.label}</div>
-                <div className="text-[10px] opacity-70 mt-0.5 truncate">{p.tagline}</div>
+                {item.label}
               </button>
             ))}
           </div>
+          <p className="mt-2 text-[13px] text-muted-foreground">{PERSONAS[persona].tagline}</p>
+          <details className="mt-3">
+            <summary className="cursor-pointer text-[13px] text-muted-foreground">What this persona checks</summary>
+            <div className="mt-3 space-y-3 text-[13px] leading-6 text-muted-foreground">
+              <p>{PERSONAS[persona].researchQuestion}</p>
+              <p><span className="text-foreground">Evidence:</span> {PERSONAS[persona].preferredEvidence.slice(0, 3).join(" · ")}</p>
+              <p><span className="text-foreground">Report:</span> {PERSONAS[persona].sections.join(" · ")}</p>
+            </div>
+          </details>
         </div>
 
         <div>
-          <div className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">
-            Depth · <span className="font-mono text-primary">{depth}</span>
-          </div>
+          <div className="mb-2 text-[13px] font-medium text-foreground">Depth <span className="text-primary">{depth}</span></div>
           <Slider
             value={[depth]}
             onValueChange={(values) => {
@@ -174,66 +150,31 @@ export function RunComposer({
             aria-valuetext={`${depth} search ${depth === 1 ? "angle" : "angles"}`}
             className="mt-3"
           />
-          <div className="flex justify-between font-mono text-[10px] text-muted-foreground mt-2">
-            <span>quick</span>
-            <span>deep</span>
+          <div className="mt-2 flex justify-between text-[13px] text-muted-foreground">
+            <span>Quick</span>
+            <span>Deep</span>
           </div>
-          <p className="mt-2 text-[10px] text-muted-foreground">
-            {depth} search {depth === 1 ? "angle" : "angles"} · up to {evidenceTarget}{" "}
-            persona-ranked evidence items
+          <p className="mt-2 text-[13px] text-muted-foreground">
+            {depth} search {depth === 1 ? "angle" : "angles"} · up to {evidenceTarget} persona-ranked evidence items
           </p>
         </div>
-
-        <div>
-          <div className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">
-            Deliver to
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {CHANNELS.map(({ id, label, icon: Icon }) => {
-              const on = channels.includes(id);
-              return (
-                <button
-                  key={id}
-                  onClick={() =>
-                    setChannels((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))
-                  }
-                  aria-pressed={on}
-                  className={`flex items-center gap-2 rounded-md px-3 py-2 text-xs border transition-colors ${
-                    on
-                      ? "border-primary/60 bg-primary/10 text-foreground"
-                      : "border-border bg-background/40 text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
       </div>
 
-      <div className="flex justify-end mt-5">
-        <Button
-          onClick={() => void go()}
-          disabled={busy || !topic.trim()}
-          size="lg"
-          className="font-mono"
-        >
-          {busy ? (
-            <>
-              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-              dispatching
-            </>
-          ) : (
-            "Dispatch agents →"
-          )}
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
+        <label className="flex items-center gap-2 text-[15px] text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={channels.includes("discord")}
+            onChange={() => setChannels((current) => current.includes("discord") ? current.filter((item) => item !== "discord") : [...current, "discord"])}
+            className="h-4 w-4 accent-[var(--color-primary)]"
+          />
+          Send to Discord
+        </label>
+        <Button onClick={() => void startRun()} disabled={busy || !topic.trim()} size="lg">
+          {busy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Starting…</> : "Start research"}
         </Button>
       </div>
-      <p className="mt-3 text-right text-xs text-muted-foreground">
-        Delivery integrations are optional. API keys stay on the local server. Evidence ratings
-        train a persona-specific ranker stored only in this browser.
-      </p>
     </div>
   );
 }
+

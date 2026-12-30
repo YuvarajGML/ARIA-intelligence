@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/aria/AppShell";
-import { AgentTimeline } from "@/components/aria/AgentTimeline";
+import { AgentPipeline } from "@/components/aria/AgentPipeline";
 import { LiveEventLog } from "@/components/aria/LiveEventLog";
 import { EvidenceCard } from "@/components/aria/EvidenceCard";
 import { ConfidenceMeter } from "@/components/aria/ConfidenceMeter";
@@ -18,7 +18,6 @@ import { PERSONAS } from "@/lib/aria/personas";
 import { getApiErrorMessage, LOCAL_API_UNAVAILABLE_MESSAGE } from "@/lib/aria/client-errors";
 import { getRecommendationPolicy } from "@/lib/aria/recommendation-policy";
 import {
-  clearEvidenceFeedback,
   createEvidenceFeedback,
   getRunFeedbackLabels,
   readEvidenceFeedback,
@@ -26,6 +25,7 @@ import {
   trainFeedbackModel,
   type FeedbackLabel,
   getFeedbackFeatures,
+  clearEvidenceFeedback,
 } from "@/lib/aria/feedback-ranker";
 import type { FeedbackRankingModel } from "@/lib/aria/types";
 import {
@@ -40,7 +40,7 @@ import { computeMaxShapleyBootstrap, distillPersonaWeightsKL } from "@/lib/aria/
 import { fuseYagerCalibrated } from "@/lib/aria/evidentialFusion";
 import { extractReasoningModel } from "@/lib/aria/reasoning";
 
-const MIN_EVALUATED_PAIRS_FOR_ACCURACY = 10;
+type RunTab = "report" | "evidence" | "reasoning" | "activity";
 
 export const Route = createFileRoute("/runs/$id")({
   component: Page,
@@ -62,6 +62,8 @@ function Page() {
   const [feedbackLabels, setFeedbackLabels] = useState<Record<string, FeedbackLabel>>({});
   const [feedbackModel, setFeedbackModel] = useState<FeedbackRankingModel>();
   const [marginPair, setMarginPair] = useState<MarginPair | null>(null);
+  const [selectedTab, setSelectedTab] = useState<RunTab>("activity");
+  const tabPicked = useRef(false);
   const distilledRuns = useRef(new Set<string>());
 
   useEffect(() => {
@@ -80,6 +82,8 @@ function Page() {
     setFeedbackLabels({});
     setFeedbackModel(undefined);
     setMarginPair(null);
+    setSelectedTab("activity");
+    tabPicked.current = false;
     setLoaded(false);
 
     const refreshRun = async () => {
@@ -95,9 +99,7 @@ function Page() {
             setFeedbackModel(trainFeedbackModel(feedback, data.run.persona));
           } catch (cause) {
             console.error("Could not read ARIA recommendation feedback.", cause);
-            setFeedbackError(
-              "Saved feedback could not be loaded. Recommendations will use the standard ranker.",
-            );
+            setFeedbackError("Saved feedback could not be loaded. Recommendations will use the standard ranker.");
           }
         }
       }
@@ -111,10 +113,10 @@ function Page() {
           id,
           (event) => {
             if (!active) return;
-            setEvents((prev) => [...prev, event]);
+            setEvents((previous) => [...previous, event]);
             if (event.type === "evidence.added") {
-              setEvidence((prev) => {
-                const next = new Map(prev.map((item) => [item.id, item]));
+              setEvidence((previous) => {
+                const next = new Map(previous.map((item) => [item.id, item]));
                 next.set(event.evidence.id, event.evidence);
                 return Array.from(next.values());
               });
@@ -125,13 +127,11 @@ function Page() {
               setRetries(event.attempt);
               setEvidence([]);
             }
-            if (event.type === "report.chunk") setReport((prev) => prev + event.token);
-            if (event.type === "delivery.sent") setDeliveries((prev) => [...prev, event.delivery]);
+            if (event.type === "report.chunk") setReport((previous) => previous + event.token);
+            if (event.type === "delivery.sent") setDeliveries((previous) => [...previous, event.delivery]);
             if (event.type === "run.failed") setError(event.error);
             if (event.type === "run.completed" || event.type === "run.failed") {
-              void refreshRun().catch((cause) => {
-                console.error("Could not refresh completed ARIA run.", cause);
-              });
+              void refreshRun().catch((cause) => console.error("Could not refresh completed ARIA run.", cause));
             }
           },
           (message) => {
@@ -153,11 +153,15 @@ function Page() {
     };
   }, [id]);
 
-  const sortedEvidence = useMemo(() => [...evidence].sort((a, b) => b.score - a.score), [evidence]);
+  useEffect(() => {
+    if (run && !tabPicked.current) {
+      setSelectedTab(run.status === "running" || run.status === "pending" ? "activity" : "report");
+    }
+  }, [run?.status]);
 
+  const sortedEvidence = useMemo(() => [...evidence].sort((a, b) => b.score - a.score), [evidence]);
   const reasoningModel = useMemo(
-    () =>
-      run?.status === "completed" && report.trim() ? extractReasoningModel(report, evidence) : null,
+    () => (run?.status === "completed" && report.trim() ? extractReasoningModel(report, evidence) : null),
     [run?.status, report, evidence],
   );
   const shapleyResult = useMemo(
@@ -170,16 +174,7 @@ function Page() {
   );
 
   useEffect(() => {
-    if (
-      !run ||
-      run.status !== "completed" ||
-      !shapleyResult ||
-      !reasoningModel ||
-      evidence.length === 0 ||
-      distilledRuns.current.has(run.id)
-    ) {
-      return;
-    }
+    if (!run || run.status !== "completed" || !shapleyResult || !reasoningModel || evidence.length === 0 || distilledRuns.current.has(run.id)) return;
     distilledRuns.current.add(run.id);
     try {
       const activeState = readActivePairwiseState(run.persona);
@@ -188,16 +183,9 @@ function Page() {
         .map((sourceId) => evidence.find((item) => item.id === sourceId))
         .filter((item): item is Evidence => Boolean(item));
       const featureMatrix = sourceEvidence.map((item) => Array.from(getFeedbackFeatures(item)));
-      const targetScores = sourceEvidence.map(
-        (item) =>
-          shapleyResult.base.scores.find((score) => score.sourceId === item.id)?.rawValue ?? 0,
-      );
+      const targetScores = sourceEvidence.map((item) => shapleyResult.base.scores.find((score) => score.sourceId === item.id)?.rawValue ?? 0);
       const weights = distillPersonaWeightsKL(featureMatrix, targetScores, priorWeights);
-      saveActivePairwiseState({
-        persona: run.persona,
-        weights,
-        pairCount: activeState.pairCount,
-      });
+      saveActivePairwiseState({ persona: run.persona, weights, pairCount: activeState.pairCount });
     } catch (cause) {
       console.error("Could not distill ARIA persona weights.", cause);
     }
@@ -226,20 +214,11 @@ function Page() {
     if (!run || !marginPair) return;
     try {
       const activeState = readActivePairwiseState(run.persona);
-      const initialWeights =
-        activeState.weights.length === 5 ? activeState.weights : [0, 0, 0, 0, 0];
+      const initialWeights = activeState.weights.length === 5 ? activeState.weights : [0, 0, 0, 0, 0];
       const winnerSource = winner === "a" ? marginPair.sourceA : marginPair.sourceB;
       const loserSource = winner === "a" ? marginPair.sourceB : marginPair.sourceA;
-      const weights = updatePairwiseWeights(
-        initialWeights,
-        winnerSource.features,
-        loserSource.features,
-      );
-      saveActivePairwiseState({
-        persona: run.persona,
-        weights,
-        pairCount: activeState.pairCount + 1,
-      });
+      const weights = updatePairwiseWeights(initialWeights, winnerSource.features, loserSource.features);
+      saveActivePairwiseState({ persona: run.persona, weights, pairCount: activeState.pairCount + 1 });
       setFeedbackError("");
       setMarginPair(null);
     } catch (cause) {
@@ -251,27 +230,18 @@ function Page() {
   function rateEvidence(item: Evidence, label: FeedbackLabel) {
     if (!run) return;
     try {
-      const feedback = saveEvidenceFeedback(
-        createEvidenceFeedback(run.id, run.persona, item, label),
-      );
+      const feedback = saveEvidenceFeedback(createEvidenceFeedback(run.id, run.persona, item, label));
       setFeedbackLabels(getRunFeedbackLabels(feedback, run.id));
       setFeedbackModel(trainFeedbackModel(feedback, run.persona));
       setFeedbackError("");
     } catch (cause) {
       console.error("Could not save ARIA recommendation feedback.", cause);
-      setFeedbackError(
-        cause instanceof Error ? cause.message : "Could not save your ranking feedback.",
-      );
+      setFeedbackError(cause instanceof Error ? cause.message : "Could not save your ranking feedback.");
     }
   }
 
   function resetPersonaFeedback() {
-    if (
-      !run ||
-      !window.confirm(`Reset all saved ${PERSONAS[run.persona].label} ranking feedback?`)
-    ) {
-      return;
-    }
+    if (!run || !window.confirm(`Reset all saved ${PERSONAS[run.persona].label} ranking feedback?`)) return;
     try {
       clearEvidenceFeedback(run.persona);
       clearActivePairwiseState(run.persona);
@@ -280,115 +250,116 @@ function Page() {
       setFeedbackError("");
     } catch (cause) {
       console.error("Could not reset ARIA recommendation feedback.", cause);
-      setFeedbackError(
-        cause instanceof Error ? cause.message : "Could not reset ranking feedback.",
-      );
+      setFeedbackError(cause instanceof Error ? cause.message : "Could not reset ranking feedback.");
     }
   }
 
+  const isRunning = run?.status === "running" || run?.status === "pending";
+  const currentConfidence = confidence || (run?.confidence ?? 0);
+  const tabs: Array<[RunTab, string]> = [
+    ["report", "Report"],
+    ["evidence", `Evidence ${sortedEvidence.length}`],
+    ["reasoning", "Reasoning"],
+    ["activity", "Activity"],
+  ];
+
   return (
     <AppShell>
-      <div className="space-y-6">
+      <div className="space-y-8">
         <div>
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground hover:text-primary"
-          >
-            <ChevronLeft className="h-3 w-3" /> back to control
+          <Link to="/" className="inline-flex items-center gap-1 text-[13px] text-muted-foreground hover:text-primary">
+            <ChevronLeft className="h-4 w-4" /> Back to runs
           </Link>
-          <div className="mt-2 flex items-baseline gap-3 flex-wrap">
-            <h1 className="text-xl font-bold tracking-tight">
-              {run?.topic ?? (loaded ? "Run not found" : "loading…")}
-            </h1>
-            {run && (
-              <span className="font-mono text-[11px] text-muted-foreground">
-                {PERSONAS[run.persona].label} · depth {run.depth} · {run.id}
-              </span>
-            )}
-          </div>
-        </div>
-
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-
-        <AgentTimeline events={events} />
-
-        <div className="grid lg:grid-cols-3 gap-4">
-          <ConfidenceMeter
-            score={confidence || (run?.confidence ?? 0)}
-            threshold={
-              run ? getRecommendationPolicy(run.persona, run.depth).minimumConfidence : undefined
-            }
-          />
-          <CriticVerdict
-            verdict={verdict ?? run?.verdict}
-            retries={retries || (run?.retries ?? 0)}
-          />
-          <DeliveryChips deliveries={deliveries} />
-        </div>
-
-        <div className="grid lg:grid-cols-2 gap-4">
-          <LiveEventLog events={events} />
-          <div className="rounded-xl border border-border bg-card/60 p-5">
-            <div className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground mb-3">
-              Evidence · {sortedEvidence.length}
-            </div>
-            <p className="mb-3 text-[10px] text-muted-foreground">
-              {feedbackModel
-                ? `Personal ranker active · ${feedbackModel.positiveCount} useful / ${feedbackModel.negativeCount} not useful ratings · ${
-                    feedbackModel.evaluatedPairs < MIN_EVALUATED_PAIRS_FOR_ACCURACY
-                      ? `early holdout estimate ${Math.round(feedbackModel.pairwiseAccuracy * 100)}% (${feedbackModel.evaluatedPairs} pair${feedbackModel.evaluatedPairs === 1 ? "" : "s"}; collect more ratings for a meaningful estimate)`
-                      : `holdout pairwise accuracy ${Math.round(feedbackModel.pairwiseAccuracy * 100)}% (${feedbackModel.evaluatedPairs} pairs)`
-                  }`
-                : "Rate sources for this persona. Personal ranking activates after at least 3 useful and 3 not-useful ratings on this browser."}
+          <h1 className="mt-5 max-w-4xl text-[30px] font-semibold leading-tight tracking-tight text-foreground">
+            {run?.topic ?? (loaded ? "Run not found" : "Loading…")}
+          </h1>
+          {run && (
+            <p className="mt-2 text-[13px] text-muted-foreground">
+              {PERSONAS[run.persona].label}, depth {run.depth}, <span className="font-mono">{run.id}</span>
             </p>
-            <button
-              type="button"
-              onClick={resetPersonaFeedback}
-              className="mb-3 text-[10px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
-            >
-              Reset this persona's learned ranking
-            </button>
-            {feedbackError && (
-              <p role="alert" className="mb-3 text-xs text-destructive">
-                {feedbackError}
-              </p>
-            )}
-            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-              {sortedEvidence.length === 0 && (
-                <div className="text-sm text-muted-foreground">awaiting first sources…</div>
-              )}
-              {sortedEvidence.map((e) => (
-                <EvidenceCard
-                  key={e.id}
-                  evidence={e}
-                  feedback={feedbackLabels[e.id]}
-                  onFeedback={(label) => rateEvidence(e, label)}
-                />
+          )}
+        </div>
+
+        {error && <p role="alert" className="text-[15px] text-destructive">{error}</p>}
+        <AgentPipeline events={events} />
+
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <aside className="order-first self-start lg:order-last lg:sticky lg:top-6">
+            <ConfidenceMeter
+              score={currentConfidence}
+              threshold={run ? getRecommendationPolicy(run.persona, run.depth).minimumConfidence : undefined}
+            />
+            <CriticVerdict verdict={verdict ?? run?.verdict} retries={retries || (run?.retries ?? 0)} />
+            <DeliveryChips deliveries={deliveries} />
+          </aside>
+
+          <div className="order-last min-w-0 lg:order-first">
+            <div role="tablist" aria-label="Run details" className="flex overflow-x-auto border-b border-border">
+              {tabs.map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedTab === value}
+                  onClick={() => {
+                    tabPicked.current = true;
+                    setSelectedTab(value);
+                  }}
+                  className={`shrink-0 border-b-2 px-3 py-3 text-[15px] ${selectedTab === value ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+                >
+                  {label}
+                </button>
               ))}
             </div>
+
+            <section role="tabpanel" aria-hidden={selectedTab !== "report"} className="aria-tabpanel aria-report-tabpanel pt-5">
+              <ReportView
+                markdown={report}
+                streaming={isRunning}
+                failedVerdict={run?.status === "failed" && Boolean(report.trim())}
+                marginPair={marginPair}
+                onMarginChoice={chooseMarginWinner}
+                onMarginSkip={() => setMarginPair(null)}
+              />
+            </section>
+
+            <section role="tabpanel" aria-hidden={selectedTab !== "evidence"} className="aria-tabpanel pt-5">
+              <p className="mb-4 text-[15px] text-muted-foreground">Ratings affect your next run for this persona.</p>
+              {feedbackModel && (
+                <p className="mb-4 text-[13px] text-muted-foreground">
+                  Personal ranker: {feedbackModel.positiveCount} useful and {feedbackModel.negativeCount} not useful ratings.
+                </p>
+              )}
+              <button type="button" onClick={resetPersonaFeedback} className="mb-4 text-[13px] text-muted-foreground underline underline-offset-2 hover:text-foreground">
+                Reset this persona's learned ranking
+              </button>
+              {feedbackError && <p role="alert" className="mb-4 text-[13px] text-destructive">{feedbackError}</p>}
+              <div className="divide-y divide-border border-y border-border">
+                {sortedEvidence.length === 0 && <div className="py-5 text-[15px] text-muted-foreground">Waiting for sources…</div>}
+                {sortedEvidence.map((item) => (
+                  <EvidenceCard key={item.id} evidence={item} feedback={feedbackLabels[item.id]} onFeedback={(label) => rateEvidence(item, label)} />
+                ))}
+              </div>
+            </section>
+
+            <section role="tabpanel" aria-hidden={selectedTab !== "reasoning"} className="aria-tabpanel space-y-5 pt-5">
+              <p className="text-[15px] text-muted-foreground">See which sources carry the answer, how much uncertainty remains, and how to challenge the argument.</p>
+              {run?.status === "completed" && shapleyResult && evidentialResult && reasoningModel ? (
+                <>
+                  <MaxShapleySourceChart result={shapleyResult} evidence={evidence} />
+                  <EpistemicMeter result={evidentialResult} />
+                  <ContestableGraphPanel graph={reasoningModel.qbaf} />
+                </>
+              ) : (
+                <div className="border-y border-border py-5 text-[15px] text-muted-foreground">Reasoning panels will appear after the report is complete.</div>
+              )}
+            </section>
+
+            <section role="tabpanel" aria-hidden={selectedTab !== "activity"} className="aria-tabpanel pt-5">
+              <LiveEventLog events={events} />
+            </section>
           </div>
         </div>
-
-        {run?.status === "completed" && shapleyResult && evidentialResult && reasoningModel && (
-          <div className="grid xl:grid-cols-2 gap-4">
-            <MaxShapleySourceChart result={shapleyResult} evidence={evidence} />
-            <EpistemicMeter result={evidentialResult} />
-            <div className="xl:col-span-2">
-              <ContestableGraphPanel graph={reasoningModel.qbaf} />
-            </div>
-          </div>
-        )}
-        <ReportView
-          markdown={report}
-          streaming={run?.status === "running"}
-          marginPair={marginPair}
-          onMarginChoice={chooseMarginWinner}
-          onMarginSkip={() => setMarginPair(null)}
-        />
       </div>
     </AppShell>
   );

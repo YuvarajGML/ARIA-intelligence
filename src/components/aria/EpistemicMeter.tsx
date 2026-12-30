@@ -17,10 +17,10 @@ export function EpistemicMeter({ result }: { result: CalibratedEvidentialResult 
   ];
 
   return (
-    <div className="rounded-xl border border-border bg-card/60 p-4">
+    <div className="rounded-md border border-border bg-card p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
         <div>
-          <div className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+          <div className="text-[15px] text-foreground">
             Evidential epistemic meter
           </div>
           <p className="mt-1 text-xs text-muted-foreground">

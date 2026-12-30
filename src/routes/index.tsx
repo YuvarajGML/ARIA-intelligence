@@ -10,27 +10,18 @@ import { getApiErrorMessage } from "@/lib/aria/client-errors";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "ARIA — Autonomous Intelligence Control Room" },
-      {
-        name: "description",
-        content: "Live multi-agent research, evidence validation, and AI-powered reporting.",
-      },
+      { title: "ARIA — Autonomous Intelligence" },
+      { name: "description", content: "Live web research, evidence validation, and reporting." },
       { property: "og:title", content: "ARIA — Autonomous Intelligence" },
-      { property: "og:description", content: "Live multi-agent research and evidence validation." },
+      { property: "og:description", content: "Live web research and evidence validation." },
     ],
   }),
   component: Page,
 });
 
 const PRESETS = [
-  {
-    topic: "OpenAI gpt-5 launch — what it changes for vertical AI startups",
-    persona: "founder" as const,
-  },
-  {
-    topic: "Diffusion world models 2026 — current SOTA and open problems",
-    persona: "student" as const,
-  },
+  { topic: "OpenAI gpt-5 launch — what it changes for vertical AI startups", persona: "founder" as const },
+  { topic: "Diffusion world models 2026 — current SOTA and open problems", persona: "student" as const },
   { topic: "Cursor's enterprise traction and pricing strategy", persona: "investor" as const },
 ];
 
@@ -63,89 +54,72 @@ function Page() {
     };
   }, []);
 
-  const active = runs.filter((r) => r.status === "running" || r.status === "pending");
-  const recent = runs.filter((r) => r.status === "completed" || r.status === "failed").slice(0, 12);
+  const active = runs.filter((run) => run.status === "running" || run.status === "pending");
+  const recent = runs.filter((run) => run.status === "completed" || run.status === "failed").slice(0, 12);
 
   return (
     <AppShell>
-      <div className="space-y-8">
+      <div className="mx-auto max-w-[880px] space-y-10">
         <section>
-          <div className="flex items-end justify-between mb-4">
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight">Mission control</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                Research live sources, validate confidence, and generate a cited report with Gemini.
-              </p>
-            </div>
-          </div>
           <RunComposer
             key={selectedPreset?.topic ?? "default"}
             initialTopic={selectedPreset?.topic ?? ""}
             initialPersona={selectedPreset?.persona ?? "founder"}
           />
+          <details className="mt-4 text-sm">
+            <summary className="cursor-pointer text-muted-foreground">Privacy and ranking</summary>
+            <p className="mt-3 max-w-2xl leading-6 text-muted-foreground">
+              API keys stay on the local server. Source ratings and pairwise comparisons are saved in this browser and shape the next run for the selected persona.
+            </p>
+          </details>
         </section>
 
         <section>
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="font-mono text-sm uppercase tracking-wider text-muted-foreground">
-              Suggested topics
-            </h2>
-          </div>
-          <p className="text-xs text-muted-foreground mb-3">
-            Choose a suggestion to fill the form, then adjust its persona and depth before dispatch.
-          </p>
-          <div className="grid md:grid-cols-3 gap-2">
-            {PRESETS.map((p) => (
+          <h2 className="mb-3 text-xl font-semibold text-foreground">Try a topic</h2>
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
+            {PRESETS.map((preset) => (
               <Button
-                key={p.topic}
+                key={preset.topic}
                 type="button"
-                variant={selectedPreset?.topic === p.topic ? "default" : "outline"}
-                aria-pressed={selectedPreset?.topic === p.topic}
-                onClick={() => setSelectedPreset(p)}
-                className="h-auto py-3 px-4 text-left flex flex-col items-start gap-1 border-border hover:border-primary/40 bg-card/40"
+                variant="link"
+                aria-pressed={selectedPreset?.topic === preset.topic}
+                onClick={() => setSelectedPreset(preset)}
+                className="h-auto whitespace-normal p-0 text-left text-sm font-normal text-muted-foreground hover:text-primary"
               >
-                <span className="font-mono text-[10px] uppercase tracking-wider text-primary">
-                  {p.persona}
-                </span>
-                <span className="text-xs text-foreground whitespace-normal">{p.topic}</span>
-                <span className="text-[10px] text-muted-foreground">Load into form</span>
+                {preset.topic}
               </Button>
             ))}
           </div>
         </section>
 
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
         {active.length > 0 && (
           <section>
-            <h2 className="font-mono text-sm uppercase tracking-wider text-primary mb-3">
-              ● Active · {active.length}
-            </h2>
-            <div className="grid md:grid-cols-2 gap-3">
-              {active.map((r) => (
-                <RunCard key={r.id} run={r} />
-              ))}
+            <h2 className="mb-2 text-xl font-semibold text-foreground">Running ({active.length})</h2>
+            <div className="divide-y divide-border border-y border-border">
+              {active.map((run) => <RunCard key={run.id} run={run} />)}
             </div>
           </section>
         )}
 
         <section>
-          <h2 className="font-mono text-sm uppercase tracking-wider text-muted-foreground mb-3">
-            Recent runs
-          </h2>
+          <h2 className="mb-2 text-xl font-semibold text-foreground">Recent runs</h2>
           {recent.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-              No runs yet. Dispatch a research topic above or choose a suggestion.
+            <div className="border-y border-border py-5 text-sm text-muted-foreground">
+              No runs yet. Enter a topic above to start one.
             </div>
           ) : (
-            <div className="grid md:grid-cols-2 gap-3">
-              {recent.map((r) => (
-                <RunCard key={r.id} run={r} />
-              ))}
+            <div>
+              <div className="hidden grid-cols-[minmax(0,1fr)_110px_100px_140px] border-y border-border py-2 text-[13px] text-muted-foreground sm:grid">
+                <span>Topic</span>
+                <span>Persona</span>
+                <span>Confidence</span>
+                <span>Sources · time</span>
+              </div>
+              <div className="divide-y divide-border border-b border-border">
+                {recent.map((run) => <RunCard key={run.id} run={run} />)}
+              </div>
             </div>
           )}
         </section>
@@ -153,3 +127,4 @@ function Page() {
     </AppShell>
   );
 }
+

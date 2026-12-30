@@ -8,44 +8,21 @@ export function ConfidenceMeter({
   threshold?: number;
 }) {
   const pct = Math.max(0, Math.min(1, score));
-  const deg = pct * 360;
-  const color =
-    pct >= 0.7
-      ? "oklch(0.78 0.16 155)"
-      : pct >= 0.5
-        ? "oklch(0.82 0.16 75)"
-        : "oklch(0.66 0.22 25)";
+  const color = pct >= threshold ? "text-success" : pct >= 0.5 ? "text-warn" : "text-destructive";
   return (
-    <div className="rounded-xl border border-border bg-card/60 p-5">
-      <div className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground mb-3">
-        Confidence
+    <div className="border-b border-border pb-5">
+      <div className="mb-3 text-[13px] text-muted-foreground">Confidence</div>
+      <div className="flex items-baseline gap-2">
+        <div className={`text-4xl font-semibold ${color}`}>{Math.round(pct * 100)}</div>
+        <div className="text-[13px] text-muted-foreground">/ 100</div>
       </div>
-      <div className="flex items-center gap-5">
-        <div
-          className="h-24 w-24 rounded-full grid place-items-center"
-          style={{
-            background: `conic-gradient(${color} ${deg}deg, oklch(0.30 0.02 260 / 0.5) ${deg}deg)`,
-          }}
-        >
-          <div className="h-[78px] w-[78px] rounded-full bg-card grid place-items-center">
-            <div className="text-center">
-              <div className="font-mono text-2xl font-bold" style={{ color }}>
-                {Math.round(pct * 100)}
-              </div>
-              <div className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
-                / 100
-              </div>
-            </div>
-          </div>
-        </div>
-        <div className="flex-1">
-          <div className="font-mono text-xs text-muted-foreground">
-            Evidence rank blends BM25 relevance, source credibility, freshness, quality, and persona
-            fit. Confidence: 55% evidence quality, 20% source diversity, 15% search coverage, 10%
-            evidence volume. Critic threshold: {Math.round(threshold * 100)}%.
-          </div>
-        </div>
+      <div className="relative mt-4 h-2 bg-muted" aria-label={`Confidence ${Math.round(pct * 100)} out of 100`} role="meter" aria-valuenow={Math.round(pct * 100)} aria-valuemin={0} aria-valuemax={100}>
+        <div className={`h-full ${pct >= threshold ? "bg-success" : "bg-warn"}`} style={{ width: `${pct * 100}%` }} />
+        <span className="absolute -top-1 h-4 w-px bg-foreground" style={{ left: `${threshold * 100}%` }} title={`Critic threshold ${Math.round(threshold * 100)}`} />
       </div>
+      <p className="mt-3 text-[13px] leading-6 text-muted-foreground">
+        Critic threshold: {Math.round(threshold * 100)}%. The score blends evidence quality, source diversity, search coverage and evidence volume.
+      </p>
     </div>
   );
 }

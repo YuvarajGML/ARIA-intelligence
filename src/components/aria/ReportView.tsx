@@ -10,22 +10,24 @@ export function ReportView({
   marginPair,
   onMarginChoice,
   onMarginSkip,
+  failedVerdict = false,
 }: {
   markdown: string;
   streaming?: boolean;
   marginPair?: MarginPair | null;
   onMarginChoice?: (winner: "a" | "b") => void;
   onMarginSkip?: () => void;
+  failedVerdict?: boolean;
 }) {
   const parsedMarkdown = markdown
     .replace(/^\s*```(?:markdown|md)?\s*\r?\n/i, "")
     .replace(/\r?\n```\s*$/, "");
 
   return (
-    <div className="aria-report-print-root rounded-xl border border-border bg-card/60 p-5">
+    <div className="aria-report-print-root rounded-md border border-border bg-card p-5">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <div className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-          {streaming ? "Live report" : "Report"}
+        <div className="text-[13px] text-muted-foreground">
+          {streaming ? "Writing report…" : "Report"}
         </div>
         <Button
           type="button"
@@ -41,6 +43,11 @@ export function ReportView({
           Save as PDF
         </Button>
       </div>
+      {failedVerdict && parsedMarkdown && (
+        <p className="mb-4 border-l-2 border-destructive pl-3 text-[15px] text-destructive">
+          The critic did not pass this run. Check the evidence before relying on it.
+        </p>
+      )}
       {!streaming && marginPair && onMarginChoice && (
         <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 p-2 text-xs">
           <span className="mr-1 font-medium">
@@ -61,7 +68,7 @@ export function ReportView({
         </div>
       )}
       {parsedMarkdown ? (
-        <div className="aria-report break-words text-sm leading-relaxed text-foreground">
+        <div className="aria-report mx-auto max-w-[68ch] break-words text-[18px] leading-[1.7] text-foreground">
           <ReactMarkdown
             remarkPlugins={[remarkGfm]}
             components={{
@@ -71,7 +78,7 @@ export function ReportView({
                 </h1>
               ),
               h2: ({ children }) => (
-                <h2 className="mb-2 mt-5 text-lg font-semibold tracking-tight">{children}</h2>
+                <h2 className="mb-2 mt-5 text-xl font-semibold tracking-tight">{children}</h2>
               ),
               h3: ({ children }) => (
                 <h3 className="mb-2 mt-4 text-base font-semibold">{children}</h3>
@@ -127,13 +134,13 @@ export function ReportView({
           {streaming && (
             <span
               aria-label="Report is still streaming"
-              className="inline-block w-2 h-4 bg-primary/70 align-middle animate-pulse ml-0.5"
+              className="ml-0.5 inline-block h-4 w-2 bg-primary/70 align-middle"
             />
           )}
         </div>
       ) : (
         <div className="text-sm text-muted-foreground">
-          {streaming ? "synthesis pending…" : "No report was generated."}
+          {streaming ? "The report will appear here." : "This run failed before a report was written. See Activity for the reason."}
         </div>
       )}
     </div>
