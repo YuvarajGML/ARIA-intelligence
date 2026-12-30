@@ -419,6 +419,7 @@ export async function runAgentPipeline(runId: string, req: RunRequest) {
       const ranked = rankEvidence(Array.from(candidates.values()), req.topic, Date.now(), {
         persona: req.persona,
         feedbackModel: req.feedbackModel,
+        activePairwiseWeights: req.activePairwiseWeights,
       });
       evidence = ranked.slice(0, policy.targetEvidence);
       const dropped = ranked.length - evidence.length;

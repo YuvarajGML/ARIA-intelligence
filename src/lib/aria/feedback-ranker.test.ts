@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  combinePairwiseWeights,
   normalizeFeedbackModel,
   predictFeedbackScore,
   trainFeedbackModel,
@@ -63,4 +64,10 @@ test("feedback model validation rejects mismatched personas and malformed weight
     undefined,
   );
   assert.deepEqual(normalizeFeedbackModel(baseModel, "student"), baseModel);
+});
+
+test("active pairwise adjustments combine with ratings weights without replacing them", () => {
+  assert.deepEqual(combinePairwiseWeights([1, 0, 0, 0, 0], [0, 0, 0, 2, 0]), [1, 0, 0, 2, 0]);
+  assert.deepEqual(combinePairwiseWeights(undefined, [0, 0, 0, 2, 0]), [0, 0, 0, 2, 0]);
+  assert.equal(combinePairwiseWeights(undefined, [1, Number.NaN, 0, 0, 0]), undefined);
 });

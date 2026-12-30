@@ -1,7 +1,8 @@
 import type { Evidence, PersonaId } from "./types";
 import {
+  combinePairwiseWeights,
   normalizeFeedbackModel,
-  predictFeedbackScore,
+  predictFeedbackScoreFromWeights,
   type RankingFeatureVector,
 } from "./feedback-ranker.ts";
 import type { FeedbackRankingModel } from "./types";
@@ -104,7 +105,11 @@ export function rankEvidence(
   candidates: EvidenceCandidate[],
   topic: string,
   now = Date.now(),
-  options: { persona?: PersonaId; feedbackModel?: FeedbackRankingModel } = {},
+  options: {
+    persona?: PersonaId;
+    feedbackModel?: FeedbackRankingModel;
+    activePairwiseWeights?: number[];
+  } = {},
 ): Evidence[] {
   const unique = new Map<string, EvidenceCandidate>();
   for (const candidate of candidates) {
@@ -129,10 +134,19 @@ export function rankEvidence(
 
   const persona = options.persona ?? "custom";
   const feedbackModel = normalizeFeedbackModel(options.feedbackModel, persona);
+  const activePairwiseWeights = options.activePairwiseWeights;
   const uniqueCandidates = Array.from(unique.values());
   const context = getRankContext(uniqueCandidates);
   const scored = uniqueCandidates.map((candidate) =>
-    scoreEvidenceSignals(candidate, topic, now, persona, context, feedbackModel),
+    scoreEvidenceSignals(
+      candidate,
+      topic,
+      now,
+      persona,
+      context,
+      feedbackModel,
+      activePairwiseWeights,
+    ),
   );
   const echoClusters = clusterEchoSources(scored.map((item) => item.evidence));
   const echoById = new Map(echoClusters.map((cluster) => [cluster.evidenceId, cluster]));
@@ -195,6 +209,7 @@ function scoreEvidenceSignals(
   persona: PersonaId,
   context?: RankContext,
   feedbackModel?: FeedbackRankingModel,
+  activePairwiseWeights?: number[],
 ): ScoredEvidence {
   const topicTerms = tokenize(topic);
   const titleTokenList = tokenizeList(candidate.title);
@@ -209,11 +224,12 @@ function scoreEvidenceSignals(
   const personaFit = getPersonaFit(candidate, documentTerms, persona);
   const primarySource = isPrimarySource(candidate.url);
   const featureVector: RankingFeatureVector = [relevance, authority, recency, quality, personaFit];
-  const personalizedFit = feedbackModel
-    ? predictFeedbackScore(feedbackModel, featureVector)
+  const personalizedWeights = combinePairwiseWeights(feedbackModel?.weights, activePairwiseWeights);
+  const personalizedFit = personalizedWeights
+    ? predictFeedbackScoreFromWeights(personalizedWeights, featureVector)
     : undefined;
-  const personalizationWeight = feedbackModel
-    ? Math.min(0.3, 0.12 + Math.max(0, feedbackModel.sampleCount - 6) * 0.005)
+  const personalizationWeight = personalizedWeights
+    ? Math.min(0.3, 0.12 + Math.max(0, (feedbackModel?.sampleCount ?? 0) - 6) * 0.005)
     : 0;
   const baselinePersonaFit = 0.7 * personaFit + 0.3 * relevance;
   const experts = {

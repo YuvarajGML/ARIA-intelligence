@@ -119,6 +119,7 @@ export interface RunRequest {
   depth: number; // 1..5
   channels: Channel[];
   feedbackModel?: FeedbackRankingModel;
+  activePairwiseWeights?: number[];
 }
 
 export interface FeedbackRankingModel {

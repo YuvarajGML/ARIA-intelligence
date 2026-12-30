@@ -9,6 +9,7 @@ import { getApiErrorMessage } from "@/lib/aria/client-errors";
 import { getRecommendationPolicy } from "@/lib/aria/recommendation-policy";
 import {
   clearEvidenceFeedback,
+  normalizePairwiseWeights,
   readEvidenceFeedback,
   trainFeedbackModel,
 } from "@/lib/aria/feedback-ranker";
@@ -44,16 +45,12 @@ export function RunComposer({
     setFeedbackStorageIssue(false);
     try {
       let feedbackModel;
+      let activePairwiseWeights;
       if (!useBaseline) {
         try {
           feedbackModel = trainFeedbackModel(readEvidenceFeedback(), persona);
           const activeState = readActivePairwiseState(persona);
-          if (feedbackModel && activeState.weights.length === 5) {
-            feedbackModel = {
-              ...feedbackModel,
-              weights: activeState.weights,
-            };
-          }
+          activePairwiseWeights = normalizePairwiseWeights(activeState.weights);
         } catch (cause) {
           console.error("Could not load personalized ARIA ranking feedback.", cause);
           setFeedbackStorageIssue(true);
@@ -66,7 +63,14 @@ export function RunComposer({
       const response = await fetch("/api/aria/runs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ topic, persona, depth, channels, feedbackModel }),
+        body: JSON.stringify({
+          topic,
+          persona,
+          depth,
+          channels,
+          feedbackModel,
+          activePairwiseWeights,
+        }),
       });
       if (!response.ok) throw new Error(await response.text());
       const data = (await response.json()) as { run: Run };

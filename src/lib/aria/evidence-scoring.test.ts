@@ -312,4 +312,48 @@ test("a validated per-persona feedback model can adjust recommendation scoring",
   assert.ok(personalized);
   assert.notEqual(personalized.scoreBreakdown.personalizedFit, undefined);
   assert.ok(personalized.scoreBreakdown.personalizedFit! > 0.5);
+
+  const withActivePairwise = rankEvidence(
+    [
+      candidate(
+        "topical",
+        "https://example.com/research",
+        "Battery storage research",
+        "Battery storage research evidence and applications.",
+        "today",
+      ),
+      candidate(
+        "authoritative",
+        "https://sec.gov/filing",
+        "Annual financial filing",
+        "Company earnings and audited quarterly revenue.",
+        "today",
+      ),
+    ],
+    "battery storage research",
+    now,
+    { persona: "student", feedbackModel: model, activePairwiseWeights: [0, 0, 0, 4, 0] },
+  );
+  const combined = withActivePairwise.find((item) => item.id === "topical");
+  assert.ok(combined);
+  assert.notEqual(
+    combined.scoreBreakdown.personalizedFit,
+    personalized.scoreBreakdown.personalizedFit,
+  );
+
+  const activeOnly = rankEvidence(
+    [
+      candidate(
+        "active-only",
+        "https://example.com/research",
+        "Battery storage research",
+        "Battery storage research evidence and applications.",
+        "today",
+      ),
+    ],
+    "battery storage research",
+    now,
+    { persona: "student", activePairwiseWeights: [0, 0, 0, 1, 0] },
+  );
+  assert.notEqual(activeOnly[0].scoreBreakdown.personalizedFit, undefined);
 });

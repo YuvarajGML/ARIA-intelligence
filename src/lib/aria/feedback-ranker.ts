@@ -182,7 +182,37 @@ export function predictFeedbackScore(
   model: FeedbackRankingModel,
   features: RankingFeatureVector,
 ): number {
-  return sigmoid(predictLogit(model.weights, features));
+  return predictFeedbackScoreFromWeights(model.weights, features);
+}
+
+export function predictFeedbackScoreFromWeights(
+  weights: number[],
+  features: RankingFeatureVector,
+): number {
+  return sigmoid(predictLogit(weights, features));
+}
+
+export function normalizePairwiseWeights(value: unknown): number[] | undefined {
+  if (
+    !Array.isArray(value) ||
+    value.length !== 5 ||
+    value.some((weight) => typeof weight !== "number" || !Number.isFinite(weight))
+  ) {
+    return undefined;
+  }
+  return value.map((weight) => clamp(weight, -4, 4));
+}
+
+export function combinePairwiseWeights(
+  feedbackWeights: unknown,
+  activeWeights: unknown,
+): number[] | undefined {
+  const feedback = normalizePairwiseWeights(feedbackWeights);
+  const active = normalizePairwiseWeights(activeWeights);
+  if (!feedback && !active) return undefined;
+  return Array.from({ length: 5 }, (_, index) =>
+    clamp((feedback?.[index] ?? 0) + (active?.[index] ?? 0), -4, 4),
+  );
 }
 
 function trainPairwiseWeights(

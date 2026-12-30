@@ -183,12 +183,7 @@ function Page() {
     distilledRuns.current.add(run.id);
     try {
       const activeState = readActivePairwiseState(run.persona);
-      const priorWeights =
-        activeState.weights.length === 5
-          ? activeState.weights
-          : feedbackModel?.weights?.length === 5
-            ? feedbackModel.weights
-            : [0, 0, 0, 0, 0];
+      const priorWeights = activeState.weights.length === 5 ? activeState.weights : [0, 0, 0, 0, 0];
       const sourceEvidence = reasoningModel.keypoints.sourceIds
         .map((sourceId) => evidence.find((item) => item.id === sourceId))
         .filter((item): item is Evidence => Boolean(item));
@@ -206,7 +201,7 @@ function Page() {
     } catch (cause) {
       console.error("Could not distill ARIA persona weights.", cause);
     }
-  }, [run, shapleyResult, reasoningModel, evidence, feedbackModel]);
+  }, [run, shapleyResult, reasoningModel, evidence]);
 
   useEffect(() => {
     if (!run || evidence.length < 2) {
@@ -232,11 +227,7 @@ function Page() {
     try {
       const activeState = readActivePairwiseState(run.persona);
       const initialWeights =
-        activeState.weights.length === 5
-          ? activeState.weights
-          : feedbackModel?.weights?.length === 5
-            ? feedbackModel.weights
-            : [0, 0, 0, 0, 0];
+        activeState.weights.length === 5 ? activeState.weights : [0, 0, 0, 0, 0];
       const winnerSource = winner === "a" ? marginPair.sourceA : marginPair.sourceB;
       const loserSource = winner === "a" ? marginPair.sourceB : marginPair.sourceA;
       const weights = updatePairwiseWeights(
