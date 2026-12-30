@@ -16,6 +16,11 @@ import {
 import { readActivePairwiseState } from "@/lib/aria/activeMargin";
 import { Loader2, RotateCcw } from "lucide-react";
 
+const DELIVERY_OPTIONS: { channel: Channel; label: string }[] = [
+  { channel: "discord", label: "Discord" },
+  { channel: "telegram", label: "Telegram" },
+];
+
 export function RunComposer({
   initialTopic = "",
   initialPersona = "founder",
@@ -161,15 +166,28 @@ export function RunComposer({
       </div>
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
-        <label className="flex items-center gap-2 text-[15px] text-muted-foreground">
-          <input
-            type="checkbox"
-            checked={channels.includes("discord")}
-            onChange={() => setChannels((current) => current.includes("discord") ? current.filter((item) => item !== "discord") : [...current, "discord"])}
-            className="h-4 w-4 accent-[var(--color-primary)]"
-          />
-          Send to Discord
-        </label>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          {DELIVERY_OPTIONS.map(({ channel, label }) => (
+            <label
+              key={channel}
+              className="flex items-center gap-2 text-[15px] text-muted-foreground"
+            >
+              <input
+                type="checkbox"
+                checked={channels.includes(channel)}
+                onChange={() =>
+                  setChannels((current) =>
+                    current.includes(channel)
+                      ? current.filter((item) => item !== channel)
+                      : [...current, channel],
+                  )
+                }
+                className="h-4 w-4 accent-[var(--color-primary)]"
+              />
+              Send to {label}
+            </label>
+          ))}
+        </div>
         <Button onClick={() => void startRun()} disabled={busy || !topic.trim()} size="lg">
           {busy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Starting…</> : "Start research"}
         </Button>

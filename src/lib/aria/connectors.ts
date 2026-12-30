@@ -187,6 +187,7 @@ export async function deliver(
 ): Promise<Omit<Delivery, "id" | "runId" | "at">> {
   try {
     if (channel === "discord") return await sendDiscord(payload);
+    if (channel === "telegram") return await sendTelegram(payload);
     if (channel === "email") return await sendEmail(payload);
     if (channel === "notion") return await sendNotion(payload);
     if (channel === "github") return await sendGithub(payload);
@@ -260,6 +261,80 @@ async function sendDiscord(p: {
     };
   }
   return { channel: "discord", status: "sent", target: "webhook" };
+}
+
+const TELEGRAM_MESSAGE_LIMIT = 4096;
+
+function splitForTelegram(text: string): string[] {
+  const parts: string[] = [];
+  let rest = text.trim();
+  while (rest.length > TELEGRAM_MESSAGE_LIMIT) {
+    const head = rest.slice(0, TELEGRAM_MESSAGE_LIMIT);
+    let end = Math.max(head.lastIndexOf("\n"), head.lastIndexOf(" "));
+    if (end <= 0) {
+      end = TELEGRAM_MESSAGE_LIMIT;
+      // Keep surrogate pairs (such as emoji) in one message.
+      if (/[\uD800-\uDBFF]/.test(rest[end - 1])) end--;
+    }
+    parts.push(rest.slice(0, end).trimEnd());
+    rest = rest.slice(end).trimStart();
+  }
+  if (rest) parts.push(rest);
+  return parts;
+}
+
+async function sendTelegram(p: { report: string }): Promise<Omit<Delivery, "id" | "runId" | "at">> {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const chatId = process.env.TELEGRAM_CHAT_ID;
+  const missing = [
+    ...(token ? [] : ["TELEGRAM_BOT_TOKEN"]),
+    ...(chatId ? [] : ["TELEGRAM_CHAT_ID"]),
+  ];
+  if (missing.length) {
+    return { channel: "telegram", status: "failed", detail: `${missing.join(" and ")} not set` };
+  }
+
+  const parts = splitForTelegram(p.report);
+  if (!parts.length) {
+    return { channel: "telegram", status: "failed", detail: "The report is empty" };
+  }
+  for (const [index, text] of parts.entries()) {
+    const progress = parts.length > 1 ? ` (part ${index + 1} of ${parts.length})` : "";
+    let res: Response;
+    try {
+      res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(15_000),
+        // Plain text: report Markdown is not valid Telegram markup and could be rejected.
+        body: JSON.stringify({
+          chat_id: chatId,
+          text,
+          link_preview_options: { is_disabled: true },
+        }),
+      });
+    } catch {
+      // The request URL contains the bot token, so do not surface the underlying error.
+      return {
+        channel: "telegram",
+        status: "failed",
+        detail: `Could not reach Telegram${progress}`,
+      };
+    }
+    const body = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      description?: string;
+    } | null;
+    if (!res.ok || !body?.ok) {
+      const reason = body?.description ? `: ${body.description.slice(0, 240)}` : "";
+      return {
+        channel: "telegram",
+        status: "failed",
+        detail: `Telegram rejected the report (${res.status})${progress}${reason}`,
+      };
+    }
+  }
+  return { channel: "telegram", status: "sent", target: "chat" };
 }
 
 async function sendEmail(p: {

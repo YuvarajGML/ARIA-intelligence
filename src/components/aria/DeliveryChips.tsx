@@ -1,7 +1,21 @@
 import type { Delivery } from "@/lib/aria/types";
-import { Mail, MessageSquare, FileText, Github, ExternalLink, AlertCircle } from "lucide-react";
+import {
+  Mail,
+  MessageSquare,
+  FileText,
+  Github,
+  Send,
+  ExternalLink,
+  AlertCircle,
+} from "lucide-react";
 
-const ICON = { email: Mail, discord: MessageSquare, notion: FileText, github: Github } as const;
+const ICON = {
+  email: Mail,
+  discord: MessageSquare,
+  telegram: Send,
+  notion: FileText,
+  github: Github,
+} as const;
 
 export function DeliveryChips({ deliveries }: { deliveries: Delivery[] }) {
   if (deliveries.length === 0) return null;

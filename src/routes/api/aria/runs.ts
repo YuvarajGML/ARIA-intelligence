@@ -19,7 +19,7 @@ export const Route = createFileRoute("/api/aria/runs")({
           ? Math.max(1, Math.min(5, Math.trunc(requestedDepth)))
           : 3;
         const channels = (body.channels ?? []).filter((c) =>
-          ["email", "discord", "notion", "github"].includes(c),
+          ["email", "discord", "telegram", "notion", "github"].includes(c),
         );
         const feedbackModel = normalizeFeedbackModel(body.feedbackModel, persona);
         const activePairwiseWeights = normalizePairwiseWeights(body.activePairwiseWeights);

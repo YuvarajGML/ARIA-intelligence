@@ -9,6 +9,8 @@ export const Route = createFileRoute("/api/aria/settings")({
           "GOOGLE_GEMINI_API_KEY",
           "GROQ_API_KEY",
           "DISCORD_WEBHOOK_URL",
+          "TELEGRAM_BOT_TOKEN",
+          "TELEGRAM_CHAT_ID",
           "GITHUB_TOKEN",
         ];
         const status: Record<string, boolean> = {};

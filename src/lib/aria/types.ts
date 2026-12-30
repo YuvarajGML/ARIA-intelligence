@@ -1,6 +1,6 @@
 export type AgentName = "Researcher" | "Validator" | "Critic" | "Synthesizer" | "Deliverer";
 
-export type Channel = "email" | "discord" | "notion" | "github";
+export type Channel = "email" | "discord" | "telegram" | "notion" | "github";
 
 export type PersonaId = "student" | "founder" | "investor" | "custom";
 
