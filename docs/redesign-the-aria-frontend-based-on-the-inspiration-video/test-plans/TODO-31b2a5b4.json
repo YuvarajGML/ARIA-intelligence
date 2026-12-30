@@ -1,0 +1,42 @@
+{
+  "status": "TEST_PLAN_READY",
+  "taskId": "TODO-31b2a5b4",
+  "cases": [
+    {
+      "id": "TC-1",
+      "given": "The user is on the redesigned home page and has saved personal ranking for the persona they will choose.",
+      "when": "They enter a topic, choose a persona and depth, select any combination of Discord and Telegram, and start research.",
+      "then": "One run is started with exactly the entered topic, the chosen persona and depth, only the selected delivery channels, and the saved personal ranking for that persona. The redesigned run page opens for that new run."
+    },
+    {
+      "id": "TC-2",
+      "given": "ARIA has several real runs, including one in progress and others already finished, each with different details.",
+      "when": "The user opens the redesigned home page, stays on it while the active run's details change and it finishes, and then selects one of the listed runs.",
+      "then": "The page lists the real runs with their own details, and the active run's updated details and finished state appear without a reload. Selecting a run opens the redesigned run page with that run's own details and results, not another run's."
+    },
+    {
+      "id": "TC-3",
+      "given": "A run is in progress, its redesigned run page has just been opened, and the user has not picked a tab.",
+      "when": "The run moves through its agents, schedules a retry, gathers sources, updates its confidence, receives a critic verdict, produces its report, records sent and failed deliveries, and finishes.",
+      "then": "Activity is the selected tab while the run is in progress. Without a reload, the page reflects the run's actual agent progress, sources, confidence, critic verdict, retry count, report, status of each delivery, and activity as they arrive. When the run finishes, Report becomes the selected tab and shows the run's complete report."
+    },
+    {
+      "id": "TC-4",
+      "given": "A run is in progress on the redesigned run page.",
+      "when": "The user picks a tab other than Report, and the run then finishes.",
+      "then": "The tab the user picked remains selected and its content stays visible, while the page shows the run as finished."
+    },
+    {
+      "id": "TC-5",
+      "given": "A run has already finished, either completed or failed, and the user has not picked a tab for it.",
+      "when": "The user opens its redesigned run page.",
+      "then": "Report is the selected tab, and the page shows that run's actual finished state."
+    },
+    {
+      "id": "TC-6",
+      "given": "ARIA has a run in progress and a finished run.",
+      "when": "The user visits the home page, the in-progress run page, and the finished run page.",
+      "then": "Each real page uses the approved redesigned layout with its icon sidebar, and the run pages include the detail panel. The page canvas and content cards have light backgrounds with dark, readable text on every page, including the in-progress run."
+    }
+  ]
+}
