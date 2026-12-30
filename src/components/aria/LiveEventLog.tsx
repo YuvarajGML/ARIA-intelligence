@@ -1,95 +1,137 @@
-import { useEffect, useRef } from "react";
-import type { AriaEvent } from "@/lib/aria/types";
+import {
+  AlertTriangle,
+  Check,
+  FileSearch,
+  Flag,
+  Loader2,
+  PenLine,
+  RotateCcw,
+  Search,
+  Send,
+  ShieldCheck,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, useMemo, useRef } from "react";
+import {
+  buildActivity,
+  formatDuration,
+  type ActivityItem,
+  type ActivityStep,
+} from "@/lib/aria/activity";
+import type { AgentName, AriaEvent } from "@/lib/aria/types";
+
+const AGENT_ICONS: Record<AgentName, LucideIcon> = {
+  Researcher: Search,
+  Validator: FileSearch,
+  Critic: ShieldCheck,
+  Synthesizer: PenLine,
+  Deliverer: Send,
+};
+const TONE_CHIP = { neutral: "violet", good: "teal", warn: "amber", bad: "rose" };
+const TONE_TEXT = { neutral: "", good: "text-success", warn: "text-warn", bad: "text-destructive" };
+
+function stepIcon(step: ActivityStep): LucideIcon {
+  if (step.agent) return AGENT_ICONS[step.agent];
+  return { neutral: Flag, good: Check, warn: RotateCcw, bad: AlertTriangle }[step.tone];
+}
+
+function Item({ item }: { item: ActivityItem }) {
+  return (
+    <li className="flex gap-2 text-[15px] leading-6">
+      <span className="flex h-6 w-4 shrink-0 items-center justify-center text-muted-foreground">
+        {item.pending ? <Loader2 size={14} className="animate-spin" /> : <span aria-hidden>•</span>}
+      </span>
+      <div className="min-w-0 break-words">
+        {item.url ? (
+          <a
+            href={item.url}
+            target="_blank"
+            rel="noreferrer"
+            className="text-primary hover:underline"
+          >
+            {item.text}
+          </a>
+        ) : (
+          <span className={TONE_TEXT[item.tone]}>{item.text}</span>
+        )}
+        {item.note && <span className="text-[13px] text-muted-foreground"> · {item.note}</span>}
+        {item.details && item.details.length > 0 && (
+          <details>
+            <summary>Why ({item.details.length} checks)</summary>
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-[13px] text-muted-foreground">
+              {item.details.map((detail) => (
+                <li key={detail}>{detail}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </div>
+    </li>
+  );
+}
 
 export function LiveEventLog({ events }: { events: AriaEvent[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const shouldStickToBottom = useRef(true);
-  const visibleEvents = events.filter((event) => event.type !== "report.validation");
+  const steps = useMemo(() => buildActivity(events), [events]);
   useEffect(() => {
-    if (ref.current && shouldStickToBottom.current) ref.current.scrollTop = ref.current.scrollHeight;
-  }, [visibleEvents.length]);
+    if (ref.current && shouldStickToBottom.current)
+      ref.current.scrollTop = ref.current.scrollHeight;
+  }, [events.length]);
 
   return (
-    <div className="relative overflow-hidden rounded-md border border-border bg-background">
-      <div className="px-4 py-2 border-b border-border flex items-center justify-between">
-        <span className="text-[13px] text-muted-foreground">
-          Activity
-        </span>
-        <span className="text-[13px] text-primary">{visibleEvents.length} events</span>
-      </div>
-      <div
-        ref={ref}
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          shouldStickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
-        }}
-        className="h-72 overflow-y-auto p-4 font-mono text-[13px] leading-relaxed"
-      >
-        {visibleEvents.map((e, i) => (
-          <div key={i} className="flex gap-2">
-            <span className="text-muted-foreground shrink-0">
-              {new Date(e.at).toISOString().slice(11, 19)}
-            </span>
-            <span className={colorFor(e.type)}>{format(e)}</span>
-          </div>
-        ))}
-        {visibleEvents.length === 0 && (
-          <div className="text-muted-foreground">awaiting first event…</div>
-        )}
-      </div>
+    <div
+      ref={ref}
+      onScroll={(event) => {
+        const element = event.currentTarget;
+        shouldStickToBottom.current =
+          element.scrollHeight - element.scrollTop - element.clientHeight < 24;
+      }}
+      className="max-h-[70vh] overflow-y-auto py-4"
+    >
+      {steps.length === 0 && <p className="text-muted-foreground">Waiting for the first update…</p>}
+      <ol className="space-y-6 pr-5">
+        {steps.map((step, index) => {
+          const Icon = stepIcon(step);
+          return (
+            <li key={index} className="flex gap-4">
+              <span className={`chip ${TONE_CHIP[step.tone]}`}>
+                {step.state === "running" ? (
+                  <Loader2 size={18} className="animate-spin" />
+                ) : (
+                  <Icon size={18} />
+                )}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <span className="text-[17px] font-medium">{step.title}</span>
+                  <span className="text-[13px] text-muted-foreground">
+                    {step.state === "stopped" && "Stopped · "}
+                    {step.endedAt && `${formatDuration(step.endedAt - step.at)} · `}
+                    {new Date(step.at).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      second: "2-digit",
+                    })}
+                  </span>
+                </div>
+                {step.summary && (
+                  <p className="break-words text-[15px] leading-6 text-muted-foreground">
+                    {step.summary}
+                  </p>
+                )}
+                {step.items.length > 0 && (
+                  <ul className="mt-2 space-y-1">
+                    {step.items.map((item, position) => (
+                      <Item key={position} item={item} />
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
-}
-
-function colorFor(type: string) {
-  if (type.startsWith("evidence")) return "text-primary";
-  if (type.startsWith("critic")) return "text-warn";
-  if (type.startsWith("retry")) return "text-warn";
-  if (type === "delivery.sent") return "text-success";
-  if (type === "run.completed") return "text-success";
-  if (type === "run.failed") return "text-destructive";
-  if (type === "agent.tool_call" || type === "agent.tool_result") return "text-foreground";
-  if (type === "agent.thinking") return "text-muted-foreground";
-  if (type.startsWith("agent")) return "text-foreground";
-  return "text-muted-foreground";
-}
-
-function format(e: AriaEvent): string {
-  switch (e.type) {
-    case "run.started":
-      return `▸ run started · ${e.topic}`;
-    case "agent.started":
-      return `[${e.agent}] online`;
-    case "agent.completed":
-      return `[${e.agent}] complete`;
-    case "agent.thinking":
-      return `[${e.agent}] ${e.token.replace(/\s+/g, " ")}`;
-    case "agent.tool_call":
-      return `[${e.agent}] → ${e.tool}(${shortArgs(e.args)})`;
-    case "agent.tool_result":
-      return `[${e.agent}] ← ${e.tool} ${e.ok ? "ok" : "err"} ${e.latency_ms}ms`;
-    case "evidence.added":
-      return `+ evidence "${e.evidence.title.slice(0, 60)}" · ${e.evidence.source}`;
-    case "confidence.updated":
-      return `confidence → ${Math.round(e.score * 100)}%`;
-    case "critic.verdict":
-      return `verdict ${e.verdict.passed ? "PASS" : "FAIL"} · ${e.verdict.reasons.join("; ")}`;
-    case "retry.scheduled":
-      return `↻ retry #${e.attempt} scheduled · ${e.reason}`;
-    case "report.validation":
-      return "report generated";
-    case "report.chunk":
-      return `report ⊕ ${JSON.stringify(e.token).slice(0, 40)}`;
-    case "delivery.sent":
-      return `✓ delivered → ${e.delivery.channel} ${e.delivery.status}${e.delivery.detail ? " · " + e.delivery.detail : ""}`;
-    case "run.completed":
-      return `■ run completed`;
-    case "run.failed":
-      return `✕ run failed · ${e.error}`;
-  }
-}
-
-function shortArgs(a: Record<string, unknown>): string {
-  const entries = Object.entries(a).slice(0, 2);
-  return entries.map(([k, v]) => `${k}=${JSON.stringify(v).slice(0, 30)}`).join(", ");
 }
