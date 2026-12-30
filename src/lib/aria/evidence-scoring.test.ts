@@ -45,7 +45,7 @@ test("scores relevance, authority, and recency deterministically", () => {
   );
 
   assert.equal(strong.scoreBreakdown.authority, 0.9);
-  assert.equal(strong.scoreBreakdown.recency, 0.99);
+  assert.equal(strong.scoreBreakdown.recency, 1);
   assert.ok(strong.score > weak.score);
   assert.equal(
     strong.score,
@@ -143,7 +143,7 @@ test("confidence accounts for quality, distinct sources, coverage, and sparse ev
 
   assert.equal(assessment.evidenceCount, 3);
   assert.equal(assessment.sourceCount, 3);
-  assert.equal(assessment.preferredSourceCount, 2);
+  assert.equal(assessment.preferredSourceCount, 1);
   assert.ok(assessment.averageAuthority > 0);
   assert.ok(assessment.averagePersonaFit >= 0);
   assert.equal(assessment.sourceDiversity, 1);
@@ -221,8 +221,9 @@ test("recency decay reflects persona and penalizes implausible future dates", ()
   );
   const futureArticle = { ...article, publishedAt: future };
 
-  assert.equal(scoreEvidence(article, "research", now, "student").scoreBreakdown.recency, 0.5);
+  assert.equal(scoreEvidence(article, "research", now, "student").scoreBreakdown.recency, 0.8);
   assert.equal(scoreEvidence(article, "research", now, "founder").scoreBreakdown.recency, 0);
+  assert.equal(scoreEvidence(article, "research", now, "investor").scoreBreakdown.recency, 0.9);
   assert.equal(scoreEvidence(futureArticle, "research", now).scoreBreakdown.recency, 0.15);
 });
 

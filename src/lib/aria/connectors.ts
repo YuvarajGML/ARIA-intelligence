@@ -22,8 +22,11 @@ export class SearchConnectorError extends Error {
 }
 
 export async function serperSearch(query: string, num = 8): Promise<SerperResult[]> {
-  const normalizedQuery = query.trim();
+  const normalizedQuery = normalizeSearchQuery(query);
   if (!normalizedQuery) throw new Error("Search query cannot be empty.");
+  if (normalizedQuery.length > 2048) {
+    throw new Error("Search query must be 2048 characters or fewer.");
+  }
   if (!Number.isInteger(num) || num < 1 || num > 20) {
     throw new Error("Search result count must be an integer from 1 to 20.");
   }
@@ -41,19 +44,38 @@ export async function serperSearch(query: string, num = 8): Promise<SerperResult
   }
   let res: Response;
   try {
-    res = await fetch("https://google.serper.dev/search", {
-      method: "POST",
-      headers: { "X-API-KEY": apiKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ q: normalizedQuery, num }),
-    });
+    res = await requestSerper(apiKey, normalizedQuery, num);
   } catch (error) {
     throw new SearchConnectorError(
       `Could not reach Serper: ${error instanceof Error ? error.message : "network request failed"}`,
       502,
     );
   }
-  if (!res.ok)
-    throw new SearchConnectorError(`Serper search failed with status ${res.status}.`, 502);
+  let responseDetail = "";
+  if (!res.ok) {
+    responseDetail = await readSerperError(res);
+    if (res.status === 400) {
+      const fallbackQuery = simplifySearchQuery(normalizedQuery);
+      if (fallbackQuery && fallbackQuery !== normalizedQuery) {
+        try {
+          res = await requestSerper(apiKey, fallbackQuery, num);
+        } catch (error) {
+          throw new SearchConnectorError(
+            `Could not retry Serper search: ${error instanceof Error ? error.message : "network request failed"}`,
+            502,
+          );
+        }
+        if (!res.ok) responseDetail = await readSerperError(res);
+      }
+    }
+    if (!res.ok) {
+      const detail = responseDetail ? `: ${responseDetail}` : "";
+      throw new SearchConnectorError(
+        `Serper search failed with status ${res.status}${detail}`,
+        502,
+      );
+    }
+  }
 
   let payload: unknown;
   try {
@@ -99,6 +121,56 @@ export async function serperSearch(query: string, num = 8): Promise<SerperResult
     .slice(0, num);
   SERPER_CACHE.set(key, { at: Date.now(), data });
   return data;
+}
+
+async function requestSerper(apiKey: string, query: string, num: number): Promise<Response> {
+  return fetch("https://google.serper.dev/search", {
+    method: "POST",
+    headers: { "X-API-KEY": apiKey, "Content-Type": "application/json" },
+    body: JSON.stringify({ q: query, num }),
+  });
+}
+
+async function readSerperError(response: Response): Promise<string> {
+  const body = await response.text().catch(() => "");
+  if (!body) return response.statusText.slice(0, 200);
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (parsed && typeof parsed === "object") {
+      const detail = parsed as { message?: unknown; error?: unknown };
+      const message =
+        typeof detail.message === "string"
+          ? detail.message
+          : typeof detail.error === "string"
+            ? detail.error
+            : "";
+      if (message) return message.replace(/\s+/g, " ").slice(0, 200);
+    }
+  } catch {
+    // Keep a bounded plain-text provider response for useful diagnostics.
+  }
+  return body.replace(/\s+/g, " ").slice(0, 200);
+}
+
+function normalizeSearchQuery(query: string): string {
+  return Array.from(query, (character) => {
+    const code = character.charCodeAt(0);
+    return code < 32 || code === 127 ? " " : character;
+  })
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function simplifySearchQuery(query: string): string {
+  return normalizeSearchQuery(
+    query
+      .replace(/-?site:[^\s)]+/gi, " ")
+      .replace(/\b(?:OR|AND|NOT)\b/gi, " ")
+      .replace(/[()[\]{}"']/g, " "),
+  )
+    .slice(0, 2000)
+    .trim();
 }
 
 // ---- Delivery channels ----

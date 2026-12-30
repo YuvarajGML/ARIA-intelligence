@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PERSONAS } from "./personas.ts";
 import { rankAdaptiveQueries } from "./search-planning.ts";
+import { scoreEvidence } from "./evidence-scoring.ts";
+import { getRecommendationPolicy } from "./recommendation-policy.ts";
 
 const emptyContext = {
   evidence: [],
@@ -33,6 +35,96 @@ test("each persona contract has complete search, evidence, validation, and repor
   }
 });
 
+test("three research personas use disjoint domain lists and distinct authority floors", () => {
+  const personas = [PERSONAS.student, PERSONAS.founder, PERSONAS.investor];
+  for (const field of ["preferredDomains", "disfavoredDomains", "fitDomains"] as const) {
+    const sets = personas.map(
+      (persona) =>
+        new Set(field === "fitDomains" ? persona.fitDomains : persona.sourceQualityPolicy[field]),
+    );
+    for (let left = 0; left < sets.length; left++) {
+      for (let right = left + 1; right < sets.length; right++) {
+        assert.equal(
+          [...sets[left]].filter((domain) => sets[right].has(domain)).length,
+          0,
+          `${field} overlap between ${personas[left].id} and ${personas[right].id}`,
+        );
+      }
+    }
+  }
+  assert.ok(PERSONAS.student.fitDomains.length > 0);
+  assert.ok(PERSONAS.founder.fitDomains.length > 0);
+  assert.ok(PERSONAS.investor.fitDomains.length > 0);
+  assert.ok(
+    PERSONAS.founder.sourceQualityPolicy.minimumAuthority <
+      PERSONAS.student.sourceQualityPolicy.minimumAuthority,
+  );
+  assert.ok(
+    PERSONAS.student.sourceQualityPolicy.minimumAuthority <
+      PERSONAS.investor.sourceQualityPolicy.minimumAuthority,
+  );
+  assert.ok(
+    PERSONAS.founder.sourceQualityPolicy.minimumEvidenceScore <
+      PERSONAS.student.sourceQualityPolicy.minimumEvidenceScore,
+  );
+  assert.ok(
+    PERSONAS.student.sourceQualityPolicy.minimumEvidenceScore <
+      PERSONAS.investor.sourceQualityPolicy.minimumEvidenceScore,
+  );
+});
+
+test("founder operator domains meet configured authority and evidence floors", () => {
+  const policy = getRecommendationPolicy("founder", 3);
+  const domains = [
+    "news.ycombinator.com",
+    "g2.com",
+    "capterra.com",
+    "producthunt.com",
+    "trustradius.com",
+  ];
+  for (const domain of domains) {
+    const scored = scoreEvidence(
+      {
+        id: domain,
+        url: `https://${domain}/review`,
+        title: "Customer pricing complaints and switching experience",
+        snippet:
+          "Customers report switching costs, product gaps, paid plan changes, support quality, adoption trends, and reasons for evaluating alternatives.",
+        source: "web",
+        publishedAt: new Date().toISOString(),
+      },
+      "customer pricing complaints and switching",
+      Date.now(),
+      "founder",
+    );
+    assert.ok(
+      scored.scoreBreakdown.authority >= policy.minimumAuthority,
+      `${domain} authority ${scored.scoreBreakdown.authority} fell below ${policy.minimumAuthority}`,
+    );
+    assert.ok(
+      scored.score >= policy.minimumQuality,
+      `${domain} evidence score ${scored.score} fell below ${policy.minimumQuality}`,
+    );
+  }
+});
+
+test("persona-disfavored domains receive a soft authority penalty, not hard exclusion", () => {
+  const scored = scoreEvidence(
+    {
+      id: "noise",
+      url: "https://prnewswire.com/release",
+      title: "Customer pricing launch announcement",
+      snippet: "A company announcement about pricing, product launch, customers, and adoption.",
+      source: "web",
+    },
+    "customer pricing product launch",
+    Date.now(),
+    "founder",
+  );
+  assert.equal(scored.scoreBreakdown.authority, 0.25);
+  assert.ok(scored.score >= 0);
+});
+
 test("adaptive query candidates follow the selected persona's research contract", () => {
   const studentQueries = rankAdaptiveQueries("battery storage", "student", false, emptyContext);
   const founderQueries = rankAdaptiveQueries("battery storage", "founder", false, emptyContext);
@@ -41,7 +133,7 @@ test("adaptive query candidates follow the selected persona's research contract"
   assert.notDeepEqual(studentQueries, founderQueries);
   assert.notDeepEqual(founderQueries, investorQueries);
   assert.ok(studentQueries.some((item) => /site:ieee\.org/.test(item.query)));
-  assert.ok(founderQueries.some((item) => /site:ft\.com/.test(item.query)));
+  assert.ok(founderQueries.some((item) => /site:g2\.com/.test(item.query)));
   assert.ok(investorQueries.some((item) => /site:sec\.gov/.test(item.query)));
   assert.ok(studentQueries.every((item) => item.query.includes("battery storage")));
   assert.ok(studentQueries.every((item) => !item.query.includes("{topic}")));

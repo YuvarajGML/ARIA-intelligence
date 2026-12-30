@@ -543,7 +543,7 @@ function getRecencyScore(publishedAt: string | undefined, now: number, persona: 
   if (publishedTime === undefined) return 0.5;
   const ageDays = (now - publishedTime) / DAY_MS;
   if (ageDays < -7) return 0.15;
-  const horizonDays = persona === "founder" ? 180 : persona === "student" ? 730 : 365;
+  const horizonDays = persona === "founder" ? 180 : persona === "student" ? 1825 : 3650;
   return Math.max(0, Math.min(1, 1 - Math.max(0, ageDays) / horizonDays));
 }
 

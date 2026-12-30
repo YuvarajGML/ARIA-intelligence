@@ -5,6 +5,11 @@ export interface NumericMismatch {
   sourceSnippets: string[];
 }
 
+export interface NumericSentenceRepair {
+  sentence: string;
+  replacement: string;
+}
+
 interface NumericTuple {
   raw: string;
   value: number;
@@ -61,6 +66,68 @@ export function verifyReportNumbers(
     }
   }
   return { verifiedCount, flagged };
+}
+
+export function applyNumericSentenceRepairs(
+  report: string,
+  response: string,
+  flagged: NumericMismatch[],
+): { report: string; error?: string } {
+  const normalized = response
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(normalized);
+  } catch {
+    return {
+      report,
+      error: "Numeric repair returned invalid JSON; original sentences were retained.",
+    };
+  }
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    !Array.isArray((parsed as { repairs?: unknown }).repairs)
+  ) {
+    return {
+      report,
+      error: "Numeric repair response had an invalid shape; original sentences were retained.",
+    };
+  }
+  const allowedSentences = new Set(flagged.map((item) => item.sentence));
+  let repairedReport = report;
+  for (const repair of (parsed as { repairs: unknown[] }).repairs) {
+    if (
+      !repair ||
+      typeof repair !== "object" ||
+      typeof (repair as { sentence?: unknown }).sentence !== "string" ||
+      typeof (repair as { replacement?: unknown }).replacement !== "string"
+    ) {
+      return {
+        report,
+        error:
+          "Numeric repair response contained an invalid sentence; original report was retained.",
+      };
+    }
+    const sentence = (repair as NumericSentenceRepair).sentence;
+    const replacement = (repair as NumericSentenceRepair).replacement.trim();
+    if (!allowedSentences.has(sentence) || !replacement || !repairedReport.includes(sentence)) {
+      return {
+        report,
+        error: "Numeric repair did not match a flagged sentence; original report was retained.",
+      };
+    }
+    repairedReport = repairedReport.replace(sentence, replacement);
+  }
+  if (repairedReport === report) {
+    return {
+      report,
+      error: "Numeric repair did not provide a corrected sentence; original report was retained.",
+    };
+  }
+  return { report: repairedReport };
 }
 
 const NUMERIC_REGEX =

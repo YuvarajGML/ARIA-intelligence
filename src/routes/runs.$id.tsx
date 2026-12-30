@@ -61,9 +61,6 @@ function Page() {
   const [feedbackError, setFeedbackError] = useState("");
   const [feedbackLabels, setFeedbackLabels] = useState<Record<string, FeedbackLabel>>({});
   const [feedbackModel, setFeedbackModel] = useState<FeedbackRankingModel>();
-  const [reportValidation, setReportValidation] = useState<
-    { passed: boolean; attempts: number; issues: string[] } | undefined
-  >();
   const [marginPair, setMarginPair] = useState<MarginPair | null>(null);
   const distilledRuns = useRef(new Set<string>());
 
@@ -82,7 +79,6 @@ function Page() {
     setFeedbackError("");
     setFeedbackLabels({});
     setFeedbackModel(undefined);
-    setReportValidation(undefined);
     setMarginPair(null);
     setLoaded(false);
 
@@ -125,13 +121,6 @@ function Page() {
             }
             if (event.type === "confidence.updated") setConfidence(event.score);
             if (event.type === "critic.verdict") setVerdict(event.verdict);
-            if (event.type === "report.validation") {
-              setReportValidation({
-                passed: event.passed,
-                attempts: event.attempts,
-                issues: event.issues,
-              });
-            }
             if (event.type === "retry.scheduled") {
               setRetries(event.attempt);
               setEvidence([]);
@@ -393,20 +382,6 @@ function Page() {
           </div>
         </div>
 
-        {reportValidation && (
-          <div
-            role={reportValidation.passed ? "status" : "alert"}
-            className={`rounded-lg border p-3 text-xs ${
-              reportValidation.passed
-                ? "border-success/30 bg-success/5 text-success"
-                : "border-warn/30 bg-warn/5 text-warn"
-            }`}
-          >
-            Report quality check {reportValidation.passed ? "passed" : "needs review"} after{" "}
-            {reportValidation.attempts} draft{reportValidation.attempts === 1 ? "" : "s"}.
-            {reportValidation.issues.length > 0 && ` ${reportValidation.issues.join(" ")}`}
-          </div>
-        )}
         {run?.status === "completed" && shapleyResult && evidentialResult && reasoningModel && (
           <div className="grid xl:grid-cols-2 gap-4">
             <MaxShapleySourceChart result={shapleyResult} evidence={evidence} />

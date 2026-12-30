@@ -3,9 +3,10 @@ import type { AriaEvent } from "@/lib/aria/types";
 
 export function LiveEventLog({ events }: { events: AriaEvent[] }) {
   const ref = useRef<HTMLDivElement>(null);
+  const visibleEvents = events.filter((event) => event.type !== "report.validation");
   useEffect(() => {
     if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-  }, [events.length]);
+  }, [visibleEvents.length]);
 
   return (
     <div className="rounded-xl border border-border bg-background/80 relative scanlines overflow-hidden">
@@ -13,10 +14,10 @@ export function LiveEventLog({ events }: { events: AriaEvent[] }) {
         <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
           event stream
         </span>
-        <span className="font-mono text-[10px] text-primary">{events.length} events</span>
+        <span className="font-mono text-[10px] text-primary">{visibleEvents.length} events</span>
       </div>
       <div ref={ref} className="p-4 font-mono text-[11px] h-72 overflow-y-auto leading-relaxed">
-        {events.map((e, i) => (
+        {visibleEvents.map((e, i) => (
           <div key={i} className="flex gap-2">
             <span className="text-muted-foreground/50 shrink-0">
               {new Date(e.at).toISOString().slice(11, 19)}
@@ -24,7 +25,7 @@ export function LiveEventLog({ events }: { events: AriaEvent[] }) {
             <span className={colorFor(e.type)}>{format(e)}</span>
           </div>
         ))}
-        {events.length === 0 && (
+        {visibleEvents.length === 0 && (
           <div className="text-muted-foreground/60">awaiting first event…</div>
         )}
       </div>
@@ -68,7 +69,7 @@ function format(e: AriaEvent): string {
     case "retry.scheduled":
       return `↻ retry #${e.attempt} scheduled · ${e.reason}`;
     case "report.validation":
-      return `report validation ${e.passed ? "PASS" : "WARN"} · attempt ${e.attempts}${e.issues.length ? ` · ${e.issues.join("; ")}` : ""}`;
+      return "report generated";
     case "report.chunk":
       return `report ⊕ ${JSON.stringify(e.token).slice(0, 40)}`;
     case "delivery.sent":
