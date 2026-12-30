@@ -6,6 +6,7 @@ import {
 } from "./feedback-ranker.ts";
 import type { FeedbackRankingModel } from "./types";
 import { PERSONAS } from "./personas.ts";
+import { clusterEchoSources } from "./echoCluster.ts";
 
 export type EvidenceCandidate = Omit<Evidence, "score" | "scoreBreakdown">;
 
@@ -133,7 +134,19 @@ export function rankEvidence(
   const scored = uniqueCandidates.map((candidate) =>
     scoreEvidenceSignals(candidate, topic, now, persona, context, feedbackModel),
   );
-  const fusedScores = applyReciprocalRankFusion(scored, persona);
+  const echoClusters = clusterEchoSources(scored.map((item) => item.evidence));
+  const echoById = new Map(echoClusters.map((cluster) => [cluster.evidenceId, cluster]));
+  for (const item of scored) {
+    const cluster = echoById.get(item.evidence.id);
+    if (cluster) {
+      item.evidence.clusterId = cluster.clusterId;
+      item.evidence.clusterSize = cluster.clusterSize;
+      item.evidence.isClusterRoot = cluster.isClusterRoot;
+      item.evidence.attributedOrigin = cluster.attributedOrigin;
+      item.evidence.independentWeight = cluster.independentWeight;
+    }
+  }
+  const fusedScores = applyReciprocalRankFusion(scored, persona, echoById);
   const remaining = scored.map(({ evidence }) => evidence);
   const ranked: Evidence[] = [];
   const sourceCounts = new Map<string, number>();
@@ -396,6 +409,7 @@ function countTerms(terms: string[]): Map<string, number> {
 function applyReciprocalRankFusion(
   scored: ScoredEvidence[],
   persona: PersonaId,
+  echoById?: Map<string, import("./echoCluster").EvidenceClusterResult>,
 ): Map<string, number> {
   if (!scored.length) return new Map();
   const weights = PERSONAS[persona].rankingWeights;
@@ -405,7 +419,10 @@ function applyReciprocalRankFusion(
   for (const expert of EXPERTS) {
     const weight = weights[expert];
     idealScore += weight / (RRF_CONSTANT + 1);
-    const ordered = [...scored].sort(
+    const consensusItems = [...scored].filter(
+      (item) => (echoById?.get(item.evidence.id)?.independentWeight ?? 1) > 0,
+    );
+    const ordered = consensusItems.sort(
       (a, b) =>
         b.experts[expert] - a.experts[expert] || a.evidence.url.localeCompare(b.evidence.url),
     );

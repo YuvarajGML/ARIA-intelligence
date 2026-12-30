@@ -59,9 +59,9 @@ npm run format
 ```
 ARIA-intelligence/
 ├── src/
-│   ├── components/      # React UI and ARIA components
+│   ├── components/      # React UI, Recharts panels, and ARIA components
 │   ├── routes/          # Pages and server API routes
-│   └── lib/aria/        # Research pipeline, connectors, and run state
+│   └── lib/aria/        # Pipeline, evidence scoring, MaxShapley, QBAF, and evidential-fusion reasoning
 ├── .env.example         # Required server environment variables
 ├── package.json
 └── vite.config.ts
@@ -143,9 +143,18 @@ npm run dev
 
 Open the local URL printed by Vite (normally `http://localhost:5173`). Serper retrieves web results and Gemini 3.8 Flash generates the report. Discord and GitHub delivery are optional integrations.
 
-Evidence is canonicalized and deduplicated, ranked with corpus-aware BM25 retrieval, and fused across persona-weighted credibility, freshness, quality, and persona-fit experts using reciprocal-rank fusion. Final selection limits publisher concentration when alternatives are available. Student searches target IEEE, ACM, arXiv, university, and research sources; founder searches target financial/business publications, company investor relations, and market sources; investor searches target filings and financial publications. Ratings on each run train a pairwise preference ranker separately for each persona; its validated model is used on subsequent runs, while feedback remains in the current browser and is not shared across users. Holdout accuracy is labeled as an early estimate until at least 10 pairs are evaluated. Research depth and persona also determine evidence targets and validation/retry thresholds. ARIA chooses searches one at a time, re-estimating information gain per Serper request from uncovered evidence angles, validation gaps, persona fit, and observed results of similar queries; its query and retry limits remain unchanged. This is a transparent scoring policy, not yet a trained contextual bandit, and it does not yet detect unsupported claims or classify source disagreement. Reports receive section, citation, and depth checks with one refinement pass. Reports render as Markdown in the app. Use **Save as PDF** on a completed report, then choose **Save as PDF** in the browser print dialog; Discord delivery attaches the complete report as a `.md` file.
+Evidence is canonicalized and deduplicated, ranked with corpus-aware BM25 retrieval, and fused across persona-weighted credibility, freshness, quality, and persona-fit experts using reciprocal-rank fusion. Final selection limits publisher concentration when alternatives are available. Secondary articles rewriting or attributing the same primary source (detected via 5-gram Jaccard similarity and attribution regexes) are collapsed with union-find clustering so each primary origin counts once toward evidence consensus. Student searches target IEEE, ACM, arXiv, university, and research sources; founder searches target financial/business publications, company investor relations, and market sources; investor searches target filings and financial publications. Ratings on each run train a pairwise preference ranker separately for each persona; its validated model is used on subsequent runs, while feedback remains in the current browser and is not shared across users. In addition to full-run ratings, ARIA surfaces the closest-scored (most uncertain) source pair per run as a one-click micro-prompt to accelerate local persona weight convergence with fewer clicks. Holdout accuracy is labeled as an early estimate until at least 10 pairs are evaluated. Research depth and persona also determine evidence targets and validation/retry thresholds. ARIA chooses searches one at a time, re-estimating information gain per Serper request from uncovered evidence angles, validation gaps, persona fit, and observed results of similar queries. A per-run negative retrieval frontier tracks dead-end queries (low credibility or zero novel root sources) and penalizes or skips near-duplicate paraphrases before spending additional Serper calls. Before the refinement pass, a deterministic numeric and year verifier cross-checks every cited figure against the raw snippet of its cited source (within ±1.5% tolerance for scaled values and exact match for years) and flags only mismatched sentences for targeted repair. Query and retry limits remain unchanged. This is a transparent scoring policy, not yet a trained contextual bandit, and it does not yet classify source disagreement. Reports receive section, citation, depth, and numeric checks with one refinement pass. Reports render as Markdown in the app. Use **Save as PDF** on a completed report, then choose **Save as PDF** in the browser print dialog; Discord delivery attaches the complete report as a `.md` file.
+
+ARIA pairs generated reports with three deterministic AI/ML reasoning layers: **MaxShapley** exact $O(m \log m)$ cooperative game-theory attribution (with **bootstrap rank-stability intervals** over judge noise and closed-loop **`KL`-distilled persona weight learning**); a **Quantitative Bipolar Argumentation Framework (QBAF)** solved with damped gradual semantics so users can mute or flip sources live in the browser to contest verdicts without extra LLM calls; and **Jousselme- & chain-length-calibrated Yager evidential fusion** to separate active source **Conflict** from missing-evidence **Ignorance** while curbing multi-evidence overconfidence.
 
 Netlify Drop is static-only and cannot run this app's server routes. Do not upload `.env.local` or put API keys in browser code. To host the live version publicly, use a server-capable deployment configured for TanStack Start server routes.
+
+## 🧠 AI & ML Modules
+
+- [MaxShapley attribution](https://arxiv.org/abs/2512.05958) — exact cooperative-source credit with bootstrap rank stability and KL persona distillation.
+- [ArgRAG / QBAF](https://arxiv.org/abs/2508.20131) — contestable bipolar argumentation with live mute and polarity controls.
+- [Evidential Graph Reasoning](https://arxiv.org/abs/2612.06456) — Yager evidential fusion for confirmed/refuted claims.
+- [Calibrated Trust](https://arxiv.org/abs/2608.14617) — Jousselme redundancy and chain-length calibration for Dempster-Shafer-style evidence.
 
 ## 📖 Documentation
 

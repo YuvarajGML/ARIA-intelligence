@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/aria/AppShell";
 import { AgentTimeline } from "@/components/aria/AgentTimeline";
 import { LiveEventLog } from "@/components/aria/LiveEventLog";
@@ -7,6 +7,9 @@ import { EvidenceCard } from "@/components/aria/EvidenceCard";
 import { ConfidenceMeter } from "@/components/aria/ConfidenceMeter";
 import { CriticVerdict } from "@/components/aria/CriticVerdict";
 import { ReportView } from "@/components/aria/ReportView";
+import { MaxShapleySourceChart } from "@/components/aria/MaxShapleySourceChart";
+import { EpistemicMeter } from "@/components/aria/EpistemicMeter";
+import { ContestableGraphPanel } from "@/components/aria/ContestableGraphPanel";
 import { DeliveryChips } from "@/components/aria/DeliveryChips";
 import { subscribeRunEvents } from "@/lib/aria/sse";
 import type { AriaEvent, Delivery, Evidence, Run, Verdict } from "@/lib/aria/types";
@@ -22,8 +25,20 @@ import {
   saveEvidenceFeedback,
   trainFeedbackModel,
   type FeedbackLabel,
+  getFeedbackFeatures,
 } from "@/lib/aria/feedback-ranker";
 import type { FeedbackRankingModel } from "@/lib/aria/types";
+import {
+  clearActivePairwiseState,
+  pickMostUncertainPair,
+  readActivePairwiseState,
+  saveActivePairwiseState,
+  updatePairwiseWeights,
+  type MarginPair,
+} from "@/lib/aria/activeMargin";
+import { computeMaxShapleyBootstrap, distillPersonaWeightsKL } from "@/lib/aria/maxShapley";
+import { fuseYagerCalibrated } from "@/lib/aria/evidentialFusion";
+import { extractReasoningModel } from "@/lib/aria/reasoning";
 
 const MIN_EVALUATED_PAIRS_FOR_ACCURACY = 10;
 
@@ -49,6 +64,8 @@ function Page() {
   const [reportValidation, setReportValidation] = useState<
     { passed: boolean; attempts: number; issues: string[] } | undefined
   >();
+  const [marginPair, setMarginPair] = useState<MarginPair | null>(null);
+  const distilledRuns = useRef(new Set<string>());
 
   useEffect(() => {
     let active = true;
@@ -66,6 +83,7 @@ function Page() {
     setFeedbackLabels({});
     setFeedbackModel(undefined);
     setReportValidation(undefined);
+    setMarginPair(null);
     setLoaded(false);
 
     const refreshRun = async () => {
@@ -146,7 +164,109 @@ function Page() {
     };
   }, [id]);
 
-  const sortedEvidence = [...evidence].sort((a, b) => b.score - a.score);
+  const sortedEvidence = useMemo(() => [...evidence].sort((a, b) => b.score - a.score), [evidence]);
+
+  const reasoningModel = useMemo(
+    () =>
+      run?.status === "completed" && report.trim() ? extractReasoningModel(report, evidence) : null,
+    [run?.status, report, evidence],
+  );
+  const shapleyResult = useMemo(
+    () => (reasoningModel ? computeMaxShapleyBootstrap(reasoningModel.keypoints, 500) : null),
+    [reasoningModel],
+  );
+  const evidentialResult = useMemo(
+    () => (reasoningModel ? fuseYagerCalibrated(reasoningModel.evidentialInputs) : null),
+    [reasoningModel],
+  );
+
+  useEffect(() => {
+    if (
+      !run ||
+      run.status !== "completed" ||
+      !shapleyResult ||
+      !reasoningModel ||
+      evidence.length === 0 ||
+      distilledRuns.current.has(run.id)
+    ) {
+      return;
+    }
+    distilledRuns.current.add(run.id);
+    try {
+      const activeState = readActivePairwiseState(run.persona);
+      const priorWeights =
+        activeState.weights.length === 5
+          ? activeState.weights
+          : feedbackModel?.weights?.length === 5
+            ? feedbackModel.weights
+            : [0, 0, 0, 0, 0];
+      const sourceEvidence = reasoningModel.keypoints.sourceIds
+        .map((sourceId) => evidence.find((item) => item.id === sourceId))
+        .filter((item): item is Evidence => Boolean(item));
+      const featureMatrix = sourceEvidence.map((item) => Array.from(getFeedbackFeatures(item)));
+      const targetScores = sourceEvidence.map(
+        (item) =>
+          shapleyResult.base.scores.find((score) => score.sourceId === item.id)?.rawValue ?? 0,
+      );
+      const weights = distillPersonaWeightsKL(featureMatrix, targetScores, priorWeights);
+      saveActivePairwiseState({
+        persona: run.persona,
+        weights,
+        pairCount: activeState.pairCount,
+      });
+    } catch (cause) {
+      console.error("Could not distill ARIA persona weights.", cause);
+    }
+  }, [run, shapleyResult, reasoningModel, evidence, feedbackModel]);
+
+  useEffect(() => {
+    if (!run || evidence.length < 2) {
+      setMarginPair(null);
+      return;
+    }
+    setMarginPair(
+      pickMostUncertainPair(
+        sortedEvidence.map((item) => ({
+          id: item.id,
+          domain: new URL(item.url).hostname.replace(/^www\./, ""),
+          title: item.title,
+          score: item.score,
+          clusterId: item.clusterId ?? item.id,
+          features: [...getFeedbackFeatures(item)],
+        })),
+      ),
+    );
+  }, [run, sortedEvidence, feedbackModel, evidence.length]);
+
+  function chooseMarginWinner(winner: "a" | "b") {
+    if (!run || !marginPair) return;
+    try {
+      const activeState = readActivePairwiseState(run.persona);
+      const initialWeights =
+        activeState.weights.length === 5
+          ? activeState.weights
+          : feedbackModel?.weights?.length === 5
+            ? feedbackModel.weights
+            : [0, 0, 0, 0, 0];
+      const winnerSource = winner === "a" ? marginPair.sourceA : marginPair.sourceB;
+      const loserSource = winner === "a" ? marginPair.sourceB : marginPair.sourceA;
+      const weights = updatePairwiseWeights(
+        initialWeights,
+        winnerSource.features,
+        loserSource.features,
+      );
+      saveActivePairwiseState({
+        persona: run.persona,
+        weights,
+        pairCount: activeState.pairCount + 1,
+      });
+      setFeedbackError("");
+      setMarginPair(null);
+    } catch (cause) {
+      console.error("Could not save active pairwise tuning.", cause);
+      setFeedbackError(cause instanceof Error ? cause.message : "Could not save pairwise tuning.");
+    }
+  }
 
   function rateEvidence(item: Evidence, label: FeedbackLabel) {
     if (!run) return;
@@ -174,6 +294,7 @@ function Page() {
     }
     try {
       clearEvidenceFeedback(run.persona);
+      clearActivePairwiseState(run.persona);
       setFeedbackLabels({});
       setFeedbackModel(undefined);
       setFeedbackError("");
@@ -286,7 +407,22 @@ function Page() {
             {reportValidation.issues.length > 0 && ` ${reportValidation.issues.join(" ")}`}
           </div>
         )}
-        <ReportView markdown={report} streaming={run?.status === "running"} />
+        {run?.status === "completed" && shapleyResult && evidentialResult && reasoningModel && (
+          <div className="grid xl:grid-cols-2 gap-4">
+            <MaxShapleySourceChart result={shapleyResult} evidence={evidence} />
+            <EpistemicMeter result={evidentialResult} />
+            <div className="xl:col-span-2">
+              <ContestableGraphPanel graph={reasoningModel.qbaf} />
+            </div>
+          </div>
+        )}
+        <ReportView
+          markdown={report}
+          streaming={run?.status === "running"}
+          marginPair={marginPair}
+          onMarginChoice={chooseMarginWinner}
+          onMarginSkip={() => setMarginPair(null)}
+        />
       </div>
     </AppShell>
   );

@@ -9,6 +9,7 @@ import {
   assessConfidence,
   canonicalEvidenceUrl,
   rankEvidence,
+  scoreEvidence,
   type EvidenceCandidate,
 } from "./evidence-scoring";
 import { rankAdaptiveQueries, type SearchOutcome } from "./search-planning";
@@ -18,6 +19,12 @@ import {
   validateRecommendations,
 } from "./recommendation-policy";
 import { validateReportDraft } from "./report-validation";
+import { NegativeFrontier } from "./negativeFrontier";
+import { clusterEchoSources } from "./echoCluster";
+import { verifyReportNumbers } from "./numericVerifier";
+import { extractReasoningModel } from "./reasoning";
+import { computeMaxShapley } from "./maxShapley";
+import { fuseYagerCalibrated } from "./evidentialFusion";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const jitter = (a: number, b: number) => a + Math.random() * (b - a);
@@ -259,6 +266,7 @@ export async function runAgentPipeline(runId: string, req: RunRequest) {
   let verdictPassed = false;
   const searchedQueries = new Set<string>();
   const searchOutcomes: SearchOutcome[] = [];
+  const negativeFrontier = new NegativeFrontier();
 
   try {
     // Researcher loop with possible retry
@@ -287,6 +295,7 @@ export async function runAgentPipeline(runId: string, req: RunRequest) {
             ? getMostCommonDomains(candidates)
             : [],
           maxResultsPerQuery: resultLimit,
+          negativeFrontier,
         })[0];
         if (!plannedQuery) break;
 
@@ -294,6 +303,12 @@ export async function runAgentPipeline(runId: string, req: RunRequest) {
         searchedQueries.add(q);
         totalQueries++;
         const evidenceCountBefore = candidates.size;
+        const rootsCountBefore = clusterEchoSources(
+          Array.from(candidates.values()).map((candidate) => ({
+            ...candidate,
+            score: scoreEvidence(candidate, req.topic, Date.now(), req.persona).score,
+          })),
+        ).filter((cluster) => cluster.isClusterRoot).length;
         const domainsBefore = new Set(
           Array.from(candidates.values(), (candidate) =>
             new URL(candidate.url).hostname.toLowerCase().replace(/^www\./, ""),
@@ -335,6 +350,45 @@ export async function runAgentPipeline(runId: string, req: RunRequest) {
           const previous = candidates.get(canonicalUrl);
           if (!previous || candidate.snippet.length > previous.snippet.length) {
             candidates.set(canonicalUrl, candidate);
+          }
+        }
+        const usableResults = results.filter((result) => result.snippet?.trim().length > 0);
+        const clusterResult = clusterEchoSources(
+          Array.from(candidates.values()).map((candidate) => ({
+            ...candidate,
+            score: scoreEvidence(candidate, req.topic, Date.now(), req.persona).score,
+          })),
+        );
+        const rootsCountAfter = clusterResult.filter((cluster) => cluster.isClusterRoot).length;
+        const evidenceCountAfter = candidates.size;
+        if (usableResults.length < 2) {
+          negativeFrontier.record(q, "duplicate_heavy");
+        } else if (evidenceCountAfter === evidenceCountBefore) {
+          negativeFrontier.record(q, "zero_novel_evidence");
+        } else {
+          const returnedScores = usableResults.map(
+            (result) =>
+              scoreEvidence(
+                {
+                  id: evidenceId(result.link),
+                  url: result.link,
+                  title: result.title,
+                  snippet: result.snippet,
+                  source: result.source ?? "web",
+                  publishedAt: result.date,
+                },
+                req.topic,
+                Date.now(),
+                req.persona,
+              ).score,
+          );
+          const meanCredibility =
+            returnedScores.reduce((total, score) => total + score, 0) /
+            Math.max(1, returnedScores.length);
+          if (meanCredibility < 0.35) {
+            negativeFrontier.record(q, "low_credibility");
+          } else if (rootsCountAfter <= rootsCountBefore) {
+            negativeFrontier.record(q, "zero_novel_evidence");
           }
         }
         const newDomains = new Set(
@@ -504,6 +558,26 @@ Write a ${persona.tone} ${persona.label} report of approximately ${wordBudget} w
       req.depth,
       evidence.length,
     );
+    const sourcesByIndex = Object.fromEntries(
+      evidence.map((item, index) => [
+        index + 1,
+        { title: item.title, snippet: item.snippet, url: item.url },
+      ]),
+    );
+    const numericVerification = verifyReportNumbers(draft, sourcesByIndex);
+    if (numericVerification.flagged.length) {
+      reportValidation = {
+        ...reportValidation,
+        passed: false,
+        issues: [
+          ...reportValidation.issues,
+          ...numericVerification.flagged.map(
+            (flag) =>
+              `Numeric mismatch in "${flag.sentence}"; mismatched values: ${flag.unmatchedValues.join(", ")}. Cited source snippets: ${flag.sourceSnippets.join(" | ")}`,
+          ),
+        ],
+      };
+    }
     let reportAttempts = 1;
     if (!reportValidation.passed) {
       reportAttempts++;
@@ -511,7 +585,11 @@ Write a ${persona.tone} ${persona.label} report of approximately ${wordBudget} w
         type: "agent.tool_call",
         agent: "Synthesizer",
         tool: "report.validate.refine",
-        args: { issues: reportValidation.issues },
+        args: {
+          issues: reportValidation.issues,
+          numericMismatchCount: numericVerification.flagged.length,
+          numericFlaggedSentences: numericVerification.flagged.map((flag) => flag.sentence),
+        },
       });
       const refinementPrompt = `${userPrompt}
 
@@ -535,6 +613,23 @@ Rewrite the complete report. Resolve every listed issue, keep all required secti
         reportValidation = refinedValidation;
       }
     }
+    const reasoningModel = extractReasoningModel(draft, evidence);
+    const shapley = computeMaxShapley(reasoningModel.keypoints);
+    const evidential = fuseYagerCalibrated(reasoningModel.evidentialInputs);
+    emit(runId, {
+      type: "agent.tool_call",
+      agent: "Synthesizer",
+      tool: "reasoning.analyze",
+      args: {
+        keypointCount: reasoningModel.keypoints.keypoints.length,
+        sourceCount: reasoningModel.keypoints.sourceIds.length,
+        argumentNodeCount: reasoningModel.qbaf.nodes.length,
+        argumentEdgeCount: reasoningModel.qbaf.edges.length,
+        topAttributedSource: shapley.scores[0]?.sourceId ?? null,
+        evidentialLabel: evidential.calibrated.label,
+        evidentialConflict: evidential.calibrated.conflict,
+      },
+    });
     emit(runId, {
       type: "report.validation",
       passed: reportValidation.passed,

@@ -1,5 +1,6 @@
 import { PERSONAS } from "./personas.ts";
 import type { PersonaId } from "./types";
+import type { NegativeFrontier } from "./negativeFrontier.ts";
 
 export interface SearchPlanningEvidence {
   url: string;
@@ -28,6 +29,7 @@ export interface AdaptiveSearchContext {
   searchOutcomes: SearchOutcome[];
   excludeDomains: string[];
   maxResultsPerQuery: number;
+  negativeFrontier?: NegativeFrontier;
 }
 
 const PLANNING_STOP_WORDS = new Set([
@@ -133,6 +135,9 @@ export function rankAdaptiveQueries(
           0.2 * queryNovelty +
           0.14 * personaFit +
           0.15 * historicalYield;
+      if (context.negativeFrontier?.shouldSkip(query)) continue;
+      const negativePenalty = context.negativeFrontier?.penalty(query) ?? 0;
+      const adjustedInformationGain = Math.max(0, expectedInformationGain - negativePenalty);
       const rationale = [
         focus ? `Targets validation gap: ${focus}` : "Targets a persona-specific research angle",
         `${Math.round(evidenceNovelty * 100)}% of its angle terms are absent from collected evidence`,
@@ -142,11 +147,14 @@ export function rankAdaptiveQueries(
         ...(failedChecks.has("source-diversity")
           ? [`Prioritizes publisher variety; excludes ${excludedDomains.length} common domains`]
           : []),
+        ...(negativePenalty > 0
+          ? [`Penalized by the negative retrieval frontier (${negativePenalty.toFixed(2)})`]
+          : []),
       ];
 
       candidates.push({
         query,
-        expectedInformationGain: Number(expectedInformationGain.toFixed(3)),
+        expectedInformationGain: Number(adjustedInformationGain.toFixed(3)),
         estimatedCost: 1,
         rationale,
         order: order++,

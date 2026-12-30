@@ -21,6 +21,13 @@ export function EvidenceCard({
             <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground flex items-center gap-2">
               <span>{evidence.source}</span>
               <span className={`font-bold ${tier}`}>rank {score}%</span>
+              {evidence.clusterSize && evidence.clusterSize > 1 && (
+                <span>
+                  {evidence.isClusterRoot
+                    ? `Primary · ${evidence.clusterSize - 1} echo${evidence.clusterSize > 2 ? "es" : ""}`
+                    : `Echo · ${evidence.attributedOrigin ? `also cited by ${evidence.attributedOrigin}` : "collapsed origin"}`}
+                </span>
+              )}
             </div>
             <div className="text-sm font-medium mt-0.5 group-hover:text-primary transition-colors line-clamp-2">
               {evidence.title}

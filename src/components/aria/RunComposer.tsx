@@ -12,6 +12,7 @@ import {
   readEvidenceFeedback,
   trainFeedbackModel,
 } from "@/lib/aria/feedback-ranker";
+import { readActivePairwiseState } from "@/lib/aria/activeMargin";
 import { Github, Loader2, MessageSquare, RotateCcw, Sparkles, type LucideIcon } from "lucide-react";
 
 const CHANNELS: { id: Channel; label: string; icon: LucideIcon }[] = [
@@ -46,6 +47,13 @@ export function RunComposer({
       if (!useBaseline) {
         try {
           feedbackModel = trainFeedbackModel(readEvidenceFeedback(), persona);
+          const activeState = readActivePairwiseState(persona);
+          if (feedbackModel && activeState.weights.length === 5) {
+            feedbackModel = {
+              ...feedbackModel,
+              weights: activeState.weights,
+            };
+          }
         } catch (cause) {
           console.error("Could not load personalized ARIA ranking feedback.", cause);
           setFeedbackStorageIssue(true);

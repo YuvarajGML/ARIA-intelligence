@@ -50,6 +50,11 @@ export interface Evidence {
   snippet: string;
   source: string;
   score: number; // 0..1
+  clusterId?: string;
+  clusterSize?: number;
+  isClusterRoot?: boolean;
+  attributedOrigin?: string;
+  independentWeight?: number;
   scoreBreakdown: {
     relevance: number;
     authority: number;

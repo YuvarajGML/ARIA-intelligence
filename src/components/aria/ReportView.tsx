@@ -2,13 +2,20 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import type { MarginPair } from "@/lib/aria/activeMargin";
 
 export function ReportView({
   markdown,
   streaming = false,
+  marginPair,
+  onMarginChoice,
+  onMarginSkip,
 }: {
   markdown: string;
   streaming?: boolean;
+  marginPair?: MarginPair | null;
+  onMarginChoice?: (winner: "a" | "b") => void;
+  onMarginSkip?: () => void;
 }) {
   const parsedMarkdown = markdown
     .replace(/^\s*```(?:markdown|md)?\s*\r?\n/i, "")
@@ -34,6 +41,25 @@ export function ReportView({
           Save as PDF
         </Button>
       </div>
+      {!streaming && marginPair && onMarginChoice && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 p-2 text-xs">
+          <span className="mr-1 font-medium">
+            Quick tune: which source is stronger for this topic?
+          </span>
+          <Button type="button" variant="outline" size="sm" onClick={() => onMarginChoice("a")}>
+            {marginPair.sourceA.domain}
+          </Button>
+          <span className="text-muted-foreground">·</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => onMarginChoice("b")}>
+            {marginPair.sourceB.domain}
+          </Button>
+          {onMarginSkip && (
+            <Button type="button" variant="ghost" size="sm" onClick={onMarginSkip}>
+              Skip
+            </Button>
+          )}
+        </div>
+      )}
       {parsedMarkdown ? (
         <div className="aria-report break-words text-sm leading-relaxed text-foreground">
           <ReactMarkdown
