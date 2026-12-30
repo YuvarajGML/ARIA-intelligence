@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as PersonasRouteImport } from './routes/personas'
 import { Route as DeliveriesRouteImport } from './routes/deliveries'
 import { Route as IndexRouteImport } from './routes/index'
@@ -24,6 +25,11 @@ import { Route as ApiAriaRunsIdEventsRouteImport } from './routes/api/aria/runs.
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReportsRoute = ReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PersonasRoute = PersonasRouteImport.update({
@@ -81,6 +87,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/deliveries': typeof DeliveriesRoute
   '/personas': typeof PersonasRoute
+  '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
   '/runs/$id': typeof RunsIdRoute
   '/api/aria/deliveries': typeof ApiAriaDeliveriesRoute
@@ -94,6 +101,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/deliveries': typeof DeliveriesRoute
   '/personas': typeof PersonasRoute
+  '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
   '/runs/$id': typeof RunsIdRoute
   '/api/aria/deliveries': typeof ApiAriaDeliveriesRoute
@@ -108,6 +116,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/deliveries': typeof DeliveriesRoute
   '/personas': typeof PersonasRoute
+  '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
   '/runs/$id': typeof RunsIdRoute
   '/api/aria/deliveries': typeof ApiAriaDeliveriesRoute
@@ -123,6 +132,7 @@ export interface FileRouteTypes {
     | '/'
     | '/deliveries'
     | '/personas'
+    | '/reports'
     | '/settings'
     | '/runs/$id'
     | '/api/aria/deliveries'
@@ -136,6 +146,7 @@ export interface FileRouteTypes {
     | '/'
     | '/deliveries'
     | '/personas'
+    | '/reports'
     | '/settings'
     | '/runs/$id'
     | '/api/aria/deliveries'
@@ -149,6 +160,7 @@ export interface FileRouteTypes {
     | '/'
     | '/deliveries'
     | '/personas'
+    | '/reports'
     | '/settings'
     | '/runs/$id'
     | '/api/aria/deliveries'
@@ -163,6 +175,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DeliveriesRoute: typeof DeliveriesRoute
   PersonasRoute: typeof PersonasRoute
+  ReportsRoute: typeof ReportsRoute
   SettingsRoute: typeof SettingsRoute
   RunsIdRoute: typeof RunsIdRoute
   ApiAriaDeliveriesRoute: typeof ApiAriaDeliveriesRoute
@@ -178,6 +191,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reports': {
+      id: '/reports'
+      path: '/reports'
+      fullPath: '/reports'
+      preLoaderRoute: typeof ReportsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/personas': {
@@ -281,6 +301,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DeliveriesRoute: DeliveriesRoute,
   PersonasRoute: PersonasRoute,
+  ReportsRoute: ReportsRoute,
   SettingsRoute: SettingsRoute,
   RunsIdRoute: RunsIdRoute,
   ApiAriaDeliveriesRoute: ApiAriaDeliveriesRoute,

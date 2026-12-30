@@ -272,6 +272,7 @@ function Page() {
       onMarginChoice={chooseMarginWinner}
       onMarginSkip={() => setMarginPair(null)}
       onHome={() => void navigate({ to: "/" })}
+      onNavigate={(to) => void navigate({ to })}
     />
   );
 }

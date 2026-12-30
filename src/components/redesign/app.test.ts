@@ -127,11 +127,9 @@ test("starting research sends the choices and opens the new run", TEST_OPTIONS, 
       await page.click(`document.querySelector(".ax .topic")`);
       await page.type(topic);
       await page.click(`document.querySelectorAll(".ax .choice")[${choice.persona}]`);
-      await page.run(`document.querySelector(".ax [role=slider]").focus()`);
-      await page.press("Home", 36);
-      for (let depth = 1; depth < choice.depth; depth++) await page.press("ArrowRight", 39);
+      await page.click(`document.querySelectorAll(".ax .depth label")[${choice.depth - 1}]`);
       await page.expect(
-        `Number(document.querySelector(".ax [role=slider]").getAttribute("aria-valuenow"))`,
+        `Number(document.querySelector(".ax .depth input:checked").value)`,
         choice.depth,
         "Chosen depth",
       );
@@ -423,5 +421,41 @@ test("every page uses the light redesigned layout", TEST_OPTIONS, async () => {
       await page.expect(loaded, true, `${pathname} has loaded its data`);
       await page.expect(APPEARANCE, { ...expected, detailPanel: run }, `${pathname} appearance`);
     }
+  });
+});
+
+test("the sidebar opens reports, personas and settings", TEST_OPTIONS, async () => {
+  await withApp(async (page, api) => {
+    api.add({ id: "run_one", topic: "onetopic", status: "completed" });
+    api.add({ id: "run_two", topic: "twotopic", status: "failed", persona: "founder" });
+    const link = (path: string) => `document.querySelector('.ax nav a[href="${path}"]:not(.logo)')`;
+    const current = `document.querySelector(".ax nav a[aria-current=page]")?.getAttribute("href")`;
+    const tiles = `document.querySelectorAll(".ax .tile").length`;
+
+    await page.open("/");
+    await page.click(link("/reports"));
+    await page.expect("location.pathname", "/reports", "Reports opens");
+    await page.expect(current, "/reports", "Reports is marked");
+    await page.expect(tiles, 2, "Every run is listed");
+    await page.click(`document.querySelector(".ax .search")`);
+    await page.type("onet");
+    await page.expect(tiles, 1, "Search narrows the list");
+
+    await page.click(link("/personas"));
+    await page.expect(current, "/personas", "Personas is marked");
+    await page.expect(`document.querySelectorAll(".ax .cards .card").length`, 3, "Three personas");
+    await page.click(`document.querySelectorAll(".ax .cards .btn")[2]`);
+    await page.expect("location.pathname", "/", "Home opens");
+    await page.expect(
+      `[...document.querySelectorAll(".ax .choice")].findIndex((c) => c.getAttribute("aria-pressed") === "true")`,
+      2,
+      "The chosen persona is selected",
+    );
+
+    await page.click(link("/settings"));
+    await page.expect(current, "/settings", "Settings is marked");
+    await page.expect(`document.querySelectorAll(".ax .connection").length`, 5, "Connections");
+    await page.click(link("/"));
+    await page.expect("location.pathname", "/", "Home again");
   });
 });

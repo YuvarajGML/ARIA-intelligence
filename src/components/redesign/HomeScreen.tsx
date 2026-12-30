@@ -2,8 +2,8 @@ import { AlertTriangle, CheckCircle2, FileText, Loader2 } from "lucide-react";
 import { useState } from "react";
 import { RunComposer } from "@/components/aria/RunComposer";
 import { PERSONAS } from "@/lib/aria/personas";
-import type { Run, RunRequest } from "@/lib/aria/types";
-import { AppLink, Shell } from "./Shell";
+import type { PersonaId, Run, RunRequest } from "@/lib/aria/types";
+import { AppLink, Shell, type Section } from "./Shell";
 
 const PRESETS = [
   {
@@ -32,7 +32,7 @@ function formatRunTime(value: string) {
     : `${date.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
 }
 
-function RunTiles({ runs, onOpen }: { runs: Run[]; onOpen: (run: Run) => void }) {
+export function RunTiles({ runs, onOpen }: { runs: Run[]; onOpen: (run: Run) => void }) {
   return (
     <div className="tiles">
       {runs.map((run) => {
@@ -76,6 +76,8 @@ export function HomeScreen({
   onHome,
   onStart,
   rankingIssue,
+  initialPersona,
+  onNavigate,
 }: {
   /** Undefined until the first load finishes. */
   runs?: Run[];
@@ -85,6 +87,8 @@ export function HomeScreen({
   /** Replaces the real start action; used by the design preview. */
   onStart?: (request: RunRequest) => Promise<void>;
   rankingIssue?: boolean;
+  initialPersona?: PersonaId;
+  onNavigate?: (href: Section) => void;
 }) {
   const [preset, setPreset] = useState<(typeof PRESETS)[number] | null>(null);
   const active = (runs ?? []).filter((r) => r.status === "running" || r.status === "pending");
@@ -93,7 +97,7 @@ export function HomeScreen({
     .slice(0, 12);
 
   return (
-    <Shell page="home" onHome={onHome}>
+    <Shell page="home" onHome={onHome} onNavigate={onNavigate}>
       <header className="top">
         <h1>Home</h1>
       </header>
@@ -102,7 +106,7 @@ export function HomeScreen({
           <RunComposer
             key={preset?.topic ?? "default"}
             initialTopic={preset?.topic}
-            initialPersona={preset?.persona}
+            initialPersona={preset?.persona ?? initialPersona}
             initialRankingIssue={rankingIssue}
             onStart={onStart}
           />

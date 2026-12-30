@@ -13,11 +13,19 @@ export const Route = createFileRoute("/")({
       { property: "og:description", content: "Live web research and evidence validation." },
     ],
   }),
+  // Lets the Personas page open Home with a persona already chosen.
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { persona?: "student" | "founder" | "investor" } =>
+    search.persona === "student" || search.persona === "founder" || search.persona === "investor"
+      ? { persona: search.persona }
+      : {},
   component: Page,
 });
 
 function Page() {
   const navigate = useNavigate();
+  const { persona } = Route.useSearch();
   const [runs, setRuns] = useState<Run[]>();
   const [error, setError] = useState("");
 
@@ -49,6 +57,8 @@ function Page() {
     <HomeScreen
       runs={runs}
       error={error}
+      initialPersona={persona}
+      onNavigate={(to) => void navigate({ to })}
       onOpen={(run) => void navigate({ to: "/runs/$id", params: { id: run.id } })}
       onHome={() => void navigate({ to: "/" })}
     />

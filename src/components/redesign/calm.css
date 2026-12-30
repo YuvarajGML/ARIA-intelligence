@@ -1,0 +1,219 @@
+/* Calm theme: warm paper, deep sage, and a few muted accents. Flat colour and hairline
+   borders only; no gradients or glows. */
+@layer components {
+  .ax {
+    --canvas: #f5f4f0;
+    --soft: #f7f6f2;
+    --line: #e4e1d9;
+    --border: #e4e1d9;
+    --dot: transparent;
+    --ink: #22302c;
+    --foreground: #22302c;
+    --card-foreground: #22302c;
+    --popover-foreground: #22302c;
+    --muted: #f0eee8;
+    --muted-foreground: #5f6864;
+    --secondary: #f0eee8;
+    --accent: #e8efe9;
+    --primary: #2f5d55;
+    --ring: #2f5d55;
+    --btn: #2f5d55;
+    --btn-ink: #fff;
+    --violet: #6b8f7b;
+    --teal: #6b8f7b;
+    --amber: #c29a52;
+    --blue: #5b7c99;
+    --rose: #b9705f;
+    --success: #35684b;
+    --color-success: #35684b;
+    --warn: #80601c;
+    --color-warn: #80601c;
+    --destructive: #9d4535;
+    --shadow: 0 1px 2px rgb(40 40 30 / 0.04);
+  }
+  .rail {
+    background: #22332f;
+  }
+  .ax .rail a:not(.logo) {
+    color: #a9bbb4;
+  }
+  .ax .rail a[aria-current="page"] {
+    background: #35504a;
+    color: #fff;
+  }
+  .ax .logo {
+    background: #e9e4d6;
+    color: #22332f;
+  }
+  .ax .card,
+  .ax .panel {
+    border: 1px solid var(--line);
+    border-radius: 18px;
+  }
+  .ax .tile,
+  .ax .choice,
+  .ax .step {
+    border-radius: 12px;
+    box-shadow: none;
+  }
+  .ax h1 {
+    font-size: 30px;
+    letter-spacing: -0.01em;
+  }
+
+  .ax .violet {
+    background: #e7eee9;
+    color: #3f6b54;
+  }
+  .ax .blue {
+    background: #e6edf2;
+    color: #456782;
+  }
+  .ax .teal {
+    background: #e2eeea;
+    color: #2f6b5f;
+  }
+  .ax .amber {
+    background: #f4ecda;
+    color: #80601c;
+  }
+  .ax .rose {
+    background: #f4e5e0;
+    color: #9d4535;
+  }
+
+  .ax .btn:not(.ghost):hover:not(:disabled) {
+    background: #264c46;
+  }
+  .ax .btn.ghost {
+    box-shadow: none;
+  }
+  .ax .btn.ghost:hover,
+  .ax .choice:hover,
+  .ax .tile:hover {
+    border-color: #8faa9c;
+  }
+  .ax .btn.ghost[aria-pressed="true"],
+  .ax .choice[aria-pressed="true"] {
+    border-color: #2f5d55;
+    box-shadow: 0 0 0 1px #2f5d55;
+    background: #f1f5f1;
+  }
+  .ax .seg button[aria-selected="true"] {
+    background: #2f5d55;
+    color: #fff;
+    box-shadow: none;
+  }
+  .ax .toggle:has(:checked) {
+    background: #e8efe9;
+    border-color: #2f5d55;
+  }
+  .ax .step.done {
+    background: #f3f7f3;
+    border-color: #cfded3;
+  }
+  .ax .step.done .chip {
+    background: #e0ece3;
+    color: #35684b;
+  }
+  .ax .step.running {
+    border-color: #2f5d55;
+  }
+  .aria-report h1,
+  .aria-report h2 {
+    color: #2f5d55;
+  }
+
+  /* Icon-only sidebar; Settings sits at the bottom. */
+  .ax .rail {
+    gap: 12px;
+  }
+  .ax .rail a:not(.logo) {
+    width: 54px;
+    height: 54px;
+    border-radius: 14px;
+  }
+  .ax .rail a.rail-end {
+    margin-top: auto;
+  }
+  .ax .logo {
+    margin-bottom: 24px;
+  }
+  @media (max-width: 700px) {
+    .ax .rail a:not(.logo) {
+      width: 46px;
+      height: 46px;
+    }
+  }
+  .ax select,
+  .ax .search {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 15px;
+  }
+  .ax .search {
+    flex: 1;
+    min-width: 200px;
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 24px;
+  }
+  .connection {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .connection:last-child {
+    border-bottom: 0;
+  }
+  .badge {
+    border-radius: 99px;
+    padding: 3px 12px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .badge.on {
+    background: #e0ece3;
+    color: #35684b;
+  }
+  .badge.off {
+    background: #f0eee8;
+    color: #5f6864;
+  }
+
+  /* Research depth: a small 1 to 5 selector on one line. */
+  .depth {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  .depth .label {
+    margin: 0;
+  }
+  .depth .seg label {
+    position: relative;
+    min-width: 34px;
+    padding: 5px 0;
+    text-align: center;
+    border-radius: 9px;
+    font-size: 14px;
+    color: var(--muted-foreground);
+    cursor: pointer;
+  }
+  .depth .seg label:has(:checked) {
+    background: #2f5d55;
+    color: #fff;
+  }
+  .depth .seg label:has(:focus-visible) {
+    outline: 2px solid #2f5d55;
+    outline-offset: 2px;
+  }
+}

@@ -33,7 +33,7 @@ import type {
   Run,
   Verdict,
 } from "@/lib/aria/types";
-import { AppLink, Shell } from "./Shell";
+import { AppLink, Shell, type Section } from "./Shell";
 
 export type RunTab = "report" | "evidence" | "reasoning" | "activity";
 
@@ -111,6 +111,7 @@ export interface RunScreenProps {
   onMarginChoice: (winner: "a" | "b") => void;
   onMarginSkip: () => void;
   onHome: () => void;
+  onNavigate?: (href: Section) => void;
 }
 
 export function RunScreen({
@@ -136,6 +137,7 @@ export function RunScreen({
   onMarginChoice,
   onMarginSkip,
   onHome,
+  onNavigate,
 }: RunScreenProps) {
   const running = run?.status === "running" || run?.status === "pending";
   const ended = run?.status === "completed" || run?.status === "failed";
@@ -147,7 +149,7 @@ export function RunScreen({
   ];
 
   return (
-    <Shell page="run" onHome={onHome}>
+    <Shell page="run" onHome={onHome} onNavigate={onNavigate}>
       <header className="top">
         <div className="min-w-0">
           <AppLink href="/" onNavigate={onHome} className="back">

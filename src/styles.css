@@ -4,6 +4,7 @@
 @source "../src";
 @import "tw-animate-css";
 @import "./components/redesign/redesign.css";
+@import "./components/redesign/calm.css";
 
 @custom-variant dark (&:is(.dark *));
 

@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { PERSONAS } from "@/lib/aria/personas";
 import { Button } from "@/components/ui/button";
-import { Slider } from "@/components/ui/slider";
 import type { Channel, PersonaId, Run, RunRequest } from "@/lib/aria/types";
 import { getApiErrorMessage } from "@/lib/aria/client-errors";
 import { getRecommendationPolicy } from "@/lib/aria/recommendation-policy";
@@ -174,26 +173,29 @@ export function RunComposer({
         </div>
       </details>
 
-      <div className="label">Depth {depth}</div>
-      <Slider
-        value={[depth]}
-        onValueChange={([next]) => {
-          if (typeof next === "number") setDepth(next);
-        }}
-        min={1}
-        max={5}
-        step={1}
-        aria-label="Research depth"
-        aria-valuetext={`${depth} search ${depth === 1 ? "angle" : "angles"}`}
-      />
-      <div className="row between meta mt-2">
-        <span>Quick</span>
-        <span>Deep</span>
+      <div className="depth">
+        <span className="label" id="depth-label">
+          Depth
+        </span>
+        <div className="seg" role="radiogroup" aria-labelledby="depth-label">
+          {[1, 2, 3, 4, 5].map((level) => (
+            <label key={level}>
+              <input
+                type="radio"
+                name="depth"
+                className="sr-only"
+                value={level}
+                checked={depth === level}
+                onChange={() => setDepth(level)}
+              />
+              {level}
+            </label>
+          ))}
+        </div>
+        <span className="meta">
+          {depth} search {depth === 1 ? "angle" : "angles"} · up to {evidenceTarget} sources
+        </span>
       </div>
-      <p className="meta mt-1">
-        {depth} search {depth === 1 ? "angle" : "angles"} · up to {evidenceTarget} persona-ranked
-        evidence items
-      </p>
 
       <div className="row between mt-6">
         <div className="row">
