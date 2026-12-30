@@ -1,4 +1,5 @@
 // Server-only connector calls.
+import { telegramMessages } from "./telegram-format.ts";
 import type { Channel, Delivery } from "./types";
 
 const SERPER_CACHE = new Map<string, { at: number; data: SerperResult[] }>();
@@ -263,26 +264,6 @@ async function sendDiscord(p: {
   return { channel: "discord", status: "sent", target: "webhook" };
 }
 
-const TELEGRAM_MESSAGE_LIMIT = 4096;
-
-function splitForTelegram(text: string): string[] {
-  const parts: string[] = [];
-  let rest = text.trim();
-  while (rest.length > TELEGRAM_MESSAGE_LIMIT) {
-    const head = rest.slice(0, TELEGRAM_MESSAGE_LIMIT);
-    let end = Math.max(head.lastIndexOf("\n"), head.lastIndexOf(" "));
-    if (end <= 0) {
-      end = TELEGRAM_MESSAGE_LIMIT;
-      // Keep surrogate pairs (such as emoji) in one message.
-      if (/[\uD800-\uDBFF]/.test(rest[end - 1])) end--;
-    }
-    parts.push(rest.slice(0, end).trimEnd());
-    rest = rest.slice(end).trimStart();
-  }
-  if (rest) parts.push(rest);
-  return parts;
-}
-
 async function sendTelegram(p: { report: string }): Promise<Omit<Delivery, "id" | "runId" | "at">> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = process.env.TELEGRAM_CHAT_ID;
@@ -294,7 +275,7 @@ async function sendTelegram(p: { report: string }): Promise<Omit<Delivery, "id" 
     return { channel: "telegram", status: "failed", detail: `${missing.join(" and ")} not set` };
   }
 
-  const parts = splitForTelegram(p.report);
+  const parts = telegramMessages(p.report);
   if (!parts.length) {
     return { channel: "telegram", status: "failed", detail: "The report is empty" };
   }
@@ -306,10 +287,10 @@ async function sendTelegram(p: { report: string }): Promise<Omit<Delivery, "id" 
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: AbortSignal.timeout(15_000),
-        // Plain text: report Markdown is not valid Telegram markup and could be rejected.
         body: JSON.stringify({
           chat_id: chatId,
           text,
+          parse_mode: "HTML",
           link_preview_options: { is_disabled: true },
         }),
       });
