@@ -7,7 +7,6 @@
       "dependencies": {
         "@cloudflare/vite-plugin": "^1.25.5",
         "@fontsource/jetbrains-mono": "^6.0.1",
-        "@fontsource/literata": "^6.0.2",
         "@hookform/resolvers": "^5.2.2",
         "@radix-ui/react-accordion": "^1.2.12",
         "@radix-ui/react-alert-dialog": "^1.1.15",
@@ -243,8 +242,6 @@
     "@floating-ui/utils": ["@floating-ui/utils@0.2.11", "", {}, "sha512-RiB/yIh78pcIxl6lLMG0CgBXAZ2Y0eVHqMPYugu+9U0AeT6YBeiJpf7lbdJNIugFP5SIjwNRgo4DhR1Qxi26Gg=="],
 
     "@fontsource/jetbrains-mono": ["@fontsource/jetbrains-mono@6.0.1", "", {}, "sha512-MDLianKJH5ftjBiobI6ZkzSiAbdjudgtSSw2EcNQcktx0mAYdhfcVa1fQIE91Fd0Ii9BU7kYCO1LlPbAZr6PKQ=="],
-
-    "@fontsource/literata": ["@fontsource/literata@6.0.2", "", {}, "sha512-SEORsT6bYoLb99kmMj5tN4PWbfYbYGTOoxmQVjPih765rvyNs64FalLtS98YJ65GH4NKSKXq4FzZb6xC4BhOeg=="],
 
     "@fontsource/outfit": ["@fontsource/outfit@6.0.0", "", {}, "sha512-GubOcuAWgNWAnaJ9fscQBNNB/kL0kPS0xm9sqX9RI9WpP0vqfVOd+186KztcRuWKmOMmBBzOrC8RQTGUyv5xbg=="],
 

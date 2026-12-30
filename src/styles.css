@@ -1,12 +1,9 @@
-@import "@fontsource/literata/400.css";
-@import "@fontsource/literata/500.css";
-@import "@fontsource/literata/600.css";
-@import "@fontsource/literata/700.css";
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
+@import "./components/redesign/redesign.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -38,58 +35,33 @@
   --color-success: var(--success);
   --color-grid: var(--grid);
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --font-sans: "Literata", Georgia, serif;
+  --font-sans: "Outfit", system-ui, sans-serif;
 }
 
 :root {
   --radius: 6px;
-  --background: #161a1d;
-  --foreground: #e6e8e6;
-  --card: #1e2327;
-  --card-foreground: #e6e8e6;
-  --popover: #1e2327;
-  --popover-foreground: #e6e8e6;
-  --primary: #8fb8cc;
-  --primary-foreground: #161a1d;
-  --secondary: #252b2f;
-  --secondary-foreground: #e6e8e6;
-  --muted: #252b2f;
-  --muted-foreground: #a3adb3;
-  --accent: #8fb8cc;
-  --accent-foreground: #161a1d;
-  --destructive: #e5857d;
-  --destructive-foreground: #161a1d;
-  --warn: #d9b06a;
-  --success: #8abf91;
-  --border: #333b41;
-  --input: #1e2327;
-  --ring: #8fb8cc;
-  --grid: #333b41;
-}
-
-.dark {
-  --background: #161a1d;
-  --foreground: #e6e8e6;
-  --card: #1e2327;
-  --card-foreground: #e6e8e6;
-  --popover: #1e2327;
-  --popover-foreground: #e6e8e6;
-  --primary: #8fb8cc;
-  --primary-foreground: #161a1d;
-  --secondary: #252b2f;
-  --secondary-foreground: #e6e8e6;
-  --muted: #252b2f;
-  --muted-foreground: #a3adb3;
-  --accent: #8fb8cc;
-  --accent-foreground: #161a1d;
-  --destructive: #e5857d;
-  --destructive-foreground: #161a1d;
-  --warn: #d9b06a;
-  --success: #8abf91;
-  --border: #333b41;
-  --input: #1e2327;
-  --ring: #8fb8cc;
-  --grid: #333b41;
+  --background: #f4f5f7;
+  --foreground: #1b1b1a;
+  --card: #fff;
+  --card-foreground: #1b1b1a;
+  --popover: #fff;
+  --popover-foreground: #1b1b1a;
+  --primary: #4f49c6;
+  --primary-foreground: #fff;
+  --secondary: #f4f5f7;
+  --secondary-foreground: #1b1b1a;
+  --muted: #f4f5f7;
+  --muted-foreground: #66686e;
+  --accent: #ecebfd;
+  --accent-foreground: #1b1b1a;
+  --destructive: #b83a50;
+  --destructive-foreground: #fff;
+  --warn: #8f6508;
+  --success: #23774a;
+  --border: #e8e9ed;
+  --input: #fff;
+  --ring: #6680f4;
+  --grid: #d3d6dc;
 }
 
 @layer base {
@@ -106,7 +78,7 @@
     font-family: var(--font-sans);
     font-feature-settings: "ss01", "cv11";
     font-variant-numeric: tabular-nums;
-    color-scheme: dark;
+    color-scheme: light;
   }
   :focus-visible {
     outline: 2px solid var(--color-ring);
@@ -144,6 +116,10 @@
     margin: 18mm;
   }
 
+  body {
+    background: #fff !important;
+  }
+
   body * {
     visibility: hidden !important;
   }
@@ -176,6 +152,9 @@
   }
 
   .aria-report-tabpanel {
+    padding: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
     position: static !important;
     left: auto !important;
     width: auto !important;

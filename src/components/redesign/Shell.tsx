@@ -1,7 +1,22 @@
 import { Aperture, Home } from "lucide-react";
-import type { ReactNode } from "react";
-import "../../styles.css";
-import "./redesign.css";
+import type { AnchorHTMLAttributes, ReactNode } from "react";
+
+/** A real link that navigates in-app on a plain click and still opens in new tabs. */
+export function AppLink({
+  onNavigate,
+  ...props
+}: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; onNavigate: () => void }) {
+  return (
+    <a
+      {...props}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        onNavigate();
+      }}
+    />
+  );
+}
 
 export function Shell({
   page,
@@ -15,17 +30,17 @@ export function Shell({
   return (
     <div className="ax">
       <nav className="rail" aria-label="Main">
-        <button type="button" className="logo" aria-label="ARIA home" onClick={onHome}>
+        <AppLink href="/" onNavigate={onHome} className="logo" aria-label="ARIA home">
           <Aperture size={26} />
-        </button>
-        <button
-          type="button"
+        </AppLink>
+        <AppLink
+          href="/"
+          onNavigate={onHome}
           aria-label="Home"
           aria-current={page === "home" ? "page" : undefined}
-          onClick={onHome}
         >
           <Home size={20} />
-        </button>
+        </AppLink>
       </nav>
       <main className="main">{children}</main>
     </div>

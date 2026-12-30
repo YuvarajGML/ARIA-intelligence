@@ -7,41 +7,13 @@
   .ax {
     --canvas: #f4f5f7;
     --dot: #d3d6dc;
-    --card: #fff;
     --soft: #f4f5f7;
     --line: #e8e9ed;
     --ink: #1b1b1a;
-
     --btn: #1b1b1a;
     --btn-ink: #fff;
     --shadow: 0 1px 2px rgb(20 20 30 / 0.05), 0 8px 24px rgb(20 20 30 / 0.06);
     --violet: #9793f4;
-    --background: #f4f5f7;
-    --foreground: #1b1b1a;
-    --card: #fff;
-    --card-foreground: #1b1b1a;
-    --popover: #fff;
-    --popover-foreground: #1b1b1a;
-    --primary: #4f49c6;
-    --primary-foreground: #fff;
-    --secondary: #f4f5f7;
-    --secondary-foreground: #1b1b1a;
-    --muted: #f4f5f7;
-    --muted-foreground: #66686e;
-    --accent: #ecebfd;
-    --accent-foreground: #1b1b1a;
-    --destructive: #b83a50;
-    --destructive-foreground: #fff;
-    --warn: #8f6508;
-    --success: #23774a;
-    --color-warn: #8f6508;
-    --color-success: #23774a;
-    --border: #e8e9ed;
-    --input: #fff;
-    --ring: #6680f4;
-    --grid: #d3d6dc;
-    --font-mono: ui-monospace, Menlo, monospace;
-    color-scheme: light;
     --teal: #9fe0de;
     --amber: #f6cd74;
     --blue: #6680f4;
@@ -49,7 +21,6 @@
     display: grid;
     grid-template-columns: 84px minmax(0, 1fr);
     min-height: 100vh;
-    font-family: "Outfit", system-ui, sans-serif;
     color: var(--ink);
     background: var(--canvas);
   }
@@ -74,7 +45,7 @@
     place-items: center;
     margin-bottom: 36px;
   }
-  .ax .rail button:not(.logo) {
+  .ax .rail a:not(.logo) {
     width: 46px;
     height: 46px;
     border-radius: 12px;
@@ -82,7 +53,7 @@
     display: grid;
     place-items: center;
   }
-  .ax .rail button[aria-current="page"] {
+  .ax .rail a[aria-current="page"] {
     background: #2e2e2c;
     color: #fff;
   }
@@ -132,6 +103,7 @@
   }
   .stack {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 24px;
     min-width: 0;
   }
@@ -237,6 +209,8 @@
   }
 
   .seg {
+    max-width: 100%;
+    overflow-x: auto;
     display: inline-flex;
     background: var(--soft);
     border: 1px solid var(--line);
@@ -245,17 +219,24 @@
     gap: 2px;
   }
   .ax .seg button {
+    white-space: nowrap;
     padding: 7px 15px;
     border-radius: 9px;
     color: var(--muted-foreground);
     font-size: 14px;
   }
-  .ax .seg button[aria-pressed="true"] {
+  .ax .seg button[aria-selected="true"] {
     background: var(--card);
     color: var(--ink);
     box-shadow: 0 1px 4px rgb(0 0 0 / 0.1);
   }
+  .ax .toggle:has(:focus-visible) {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+  }
   .ax .toggle {
+    position: relative;
+    cursor: pointer;
     border: 1px solid var(--line);
     border-radius: 12px;
     padding: 10px 14px;
@@ -265,7 +246,7 @@
     align-items: center;
     color: var(--muted-foreground);
   }
-  .ax .toggle[aria-pressed="true"] {
+  .ax .toggle:has(:checked) {
     color: var(--ink);
     border-color: var(--ink);
   }

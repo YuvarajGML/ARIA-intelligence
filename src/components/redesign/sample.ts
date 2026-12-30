@@ -1,5 +1,5 @@
 // Sample data for design review only; none of it comes from a real run.
-import type { AriaEvent, Delivery, Evidence, Run, Verdict } from "@/lib/aria/types";
+import type { AgentName, AriaEvent, Delivery, Evidence, Run, Verdict } from "@/lib/aria/types";
 
 const run = (
   id: string,
@@ -160,3 +160,9 @@ export const events: AriaEvent[] = [
   { type: "agent.completed", agent: "Researcher", at: at + 4000 },
   { type: "agent.started", agent: "Validator", at: at + 5000 },
 ];
+
+const AGENTS: AgentName[] = ["Researcher", "Validator", "Critic", "Synthesizer", "Deliverer"];
+export const finishedEvents: AriaEvent[] = AGENTS.flatMap((agent, n): AriaEvent[] => [
+  { type: "agent.started", agent, at: at + n * 1000 },
+  { type: "agent.completed", agent, at: at + n * 1000 + 500 },
+]);

@@ -1,22 +1,10 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AppShell } from "@/components/aria/AppShell";
-import { AgentPipeline } from "@/components/aria/AgentPipeline";
-import { LiveEventLog } from "@/components/aria/LiveEventLog";
-import { EvidenceCard } from "@/components/aria/EvidenceCard";
-import { ConfidenceMeter } from "@/components/aria/ConfidenceMeter";
-import { CriticVerdict } from "@/components/aria/CriticVerdict";
-import { ReportView } from "@/components/aria/ReportView";
-import { MaxShapleySourceChart } from "@/components/aria/MaxShapleySourceChart";
-import { EpistemicMeter } from "@/components/aria/EpistemicMeter";
-import { ContestableGraphPanel } from "@/components/aria/ContestableGraphPanel";
-import { DeliveryChips } from "@/components/aria/DeliveryChips";
+import { RunScreen, type RunTab } from "@/components/redesign/RunScreen";
 import { subscribeRunEvents } from "@/lib/aria/sse";
 import type { AriaEvent, Delivery, Evidence, Run, Verdict } from "@/lib/aria/types";
-import { ChevronLeft } from "lucide-react";
 import { PERSONAS } from "@/lib/aria/personas";
 import { getApiErrorMessage, LOCAL_API_UNAVAILABLE_MESSAGE } from "@/lib/aria/client-errors";
-import { getRecommendationPolicy } from "@/lib/aria/recommendation-policy";
 import {
   createEvidenceFeedback,
   getRunFeedbackLabels,
@@ -40,14 +28,13 @@ import { computeMaxShapleyBootstrap, distillPersonaWeightsKL } from "@/lib/aria/
 import { fuseYagerCalibrated } from "@/lib/aria/evidentialFusion";
 import { extractReasoningModel } from "@/lib/aria/reasoning";
 
-type RunTab = "report" | "evidence" | "reasoning" | "activity";
-
 export const Route = createFileRoute("/runs/$id")({
   component: Page,
 });
 
 function Page() {
   const { id } = Route.useParams();
+  const navigate = useNavigate();
   const [run, setRun] = useState<Run | null>(null);
   const [events, setEvents] = useState<AriaEvent[]>([]);
   const [evidence, setEvidence] = useState<Evidence[]>([]);
@@ -254,113 +241,37 @@ function Page() {
     }
   }
 
-  const isRunning = run?.status === "running" || run?.status === "pending";
-  const currentConfidence = confidence || (run?.confidence ?? 0);
-  const tabs: Array<[RunTab, string]> = [
-    ["report", "Report"],
-    ["evidence", `Evidence ${sortedEvidence.length}`],
-    ["reasoning", "Reasoning"],
-    ["activity", "Activity"],
-  ];
-
   return (
-    <AppShell>
-      <div className="space-y-8">
-        <div>
-          <Link to="/" className="inline-flex items-center gap-1 text-[13px] text-muted-foreground hover:text-primary">
-            <ChevronLeft className="h-4 w-4" /> Back to runs
-          </Link>
-          <h1 className="mt-5 max-w-4xl text-[30px] font-semibold leading-tight tracking-tight text-foreground">
-            {run?.topic ?? (loaded ? "Run not found" : "Loading…")}
-          </h1>
-          {run && (
-            <p className="mt-2 text-[13px] text-muted-foreground">
-              {PERSONAS[run.persona].label}, depth {run.depth}, <span className="font-mono">{run.id}</span>
-            </p>
-          )}
-        </div>
-
-        {error && <p role="alert" className="text-[15px] text-destructive">{error}</p>}
-        <AgentPipeline events={events} />
-
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <aside className="order-first self-start lg:order-last lg:sticky lg:top-6">
-            <ConfidenceMeter
-              score={currentConfidence}
-              threshold={run ? getRecommendationPolicy(run.persona, run.depth).minimumConfidence : undefined}
-            />
-            <CriticVerdict verdict={verdict ?? run?.verdict} retries={retries || (run?.retries ?? 0)} />
-            <DeliveryChips deliveries={deliveries} />
-          </aside>
-
-          <div className="order-last min-w-0 lg:order-first">
-            <div role="tablist" aria-label="Run details" className="flex overflow-x-auto border-b border-border">
-              {tabs.map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="tab"
-                  aria-selected={selectedTab === value}
-                  onClick={() => {
-                    tabPicked.current = true;
-                    setSelectedTab(value);
-                  }}
-                  className={`shrink-0 border-b-2 px-3 py-3 text-[15px] ${selectedTab === value ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <section role="tabpanel" aria-hidden={selectedTab !== "report"} className="aria-tabpanel aria-report-tabpanel pt-5">
-              <ReportView
-                markdown={report}
-                streaming={isRunning}
-                failedVerdict={run?.status === "failed" && Boolean(report.trim())}
-                marginPair={marginPair}
-                onMarginChoice={chooseMarginWinner}
-                onMarginSkip={() => setMarginPair(null)}
-              />
-            </section>
-
-            <section role="tabpanel" aria-hidden={selectedTab !== "evidence"} className="aria-tabpanel pt-5">
-              <p className="mb-4 text-[15px] text-muted-foreground">Ratings affect your next run for this persona.</p>
-              {feedbackModel && (
-                <p className="mb-4 text-[13px] text-muted-foreground">
-                  Personal ranker: {feedbackModel.positiveCount} useful and {feedbackModel.negativeCount} not useful ratings.
-                </p>
-              )}
-              <button type="button" onClick={resetPersonaFeedback} className="mb-4 text-[13px] text-muted-foreground underline underline-offset-2 hover:text-foreground">
-                Reset this persona's learned ranking
-              </button>
-              {feedbackError && <p role="alert" className="mb-4 text-[13px] text-destructive">{feedbackError}</p>}
-              <div className="divide-y divide-border border-y border-border">
-                {sortedEvidence.length === 0 && <div className="py-5 text-[15px] text-muted-foreground">Waiting for sources…</div>}
-                {sortedEvidence.map((item) => (
-                  <EvidenceCard key={item.id} evidence={item} feedback={feedbackLabels[item.id]} onFeedback={(label) => rateEvidence(item, label)} />
-                ))}
-              </div>
-            </section>
-
-            <section role="tabpanel" aria-hidden={selectedTab !== "reasoning"} className="aria-tabpanel space-y-5 pt-5">
-              <p className="text-[15px] text-muted-foreground">See which sources carry the answer, how much uncertainty remains, and how to challenge the argument.</p>
-              {run?.status === "completed" && shapleyResult && evidentialResult && reasoningModel ? (
-                <>
-                  <MaxShapleySourceChart result={shapleyResult} evidence={evidence} />
-                  <EpistemicMeter result={evidentialResult} />
-                  <ContestableGraphPanel graph={reasoningModel.qbaf} />
-                </>
-              ) : (
-                <div className="border-y border-border py-5 text-[15px] text-muted-foreground">Reasoning panels will appear after the report is complete.</div>
-              )}
-            </section>
-
-            <section role="tabpanel" aria-hidden={selectedTab !== "activity"} className="aria-tabpanel pt-5">
-              <LiveEventLog events={events} />
-            </section>
-          </div>
-        </div>
-      </div>
-    </AppShell>
+    <RunScreen
+      run={run}
+      loaded={loaded}
+      error={error}
+      events={events}
+      evidence={sortedEvidence}
+      report={report}
+      confidence={confidence || (run?.confidence ?? 0)}
+      verdict={verdict ?? run?.verdict}
+      retries={retries || (run?.retries ?? 0)}
+      deliveries={deliveries}
+      reasoning={
+        reasoningModel && shapleyResult && evidentialResult
+          ? { graph: reasoningModel.qbaf, credit: shapleyResult, fusion: evidentialResult }
+          : null
+      }
+      tab={selectedTab}
+      onTab={(tab) => {
+        tabPicked.current = true;
+        setSelectedTab(tab);
+      }}
+      feedbackLabels={feedbackLabels}
+      feedbackModel={feedbackModel}
+      feedbackError={feedbackError}
+      onRate={rateEvidence}
+      onResetRanking={resetPersonaFeedback}
+      marginPair={marginPair}
+      onMarginChoice={chooseMarginWinner}
+      onMarginSkip={() => setMarginPair(null)}
+      onHome={() => void navigate({ to: "/" })}
+    />
   );
 }

@@ -1,5 +1,13 @@
-import { Check, ChevronLeft, FileSearch, PenLine, Search, Send, ShieldCheck } from "lucide-react";
-import { useMemo, useState } from "react";
+import {
+  Check,
+  ChevronLeft,
+  FileSearch,
+  PenLine,
+  Search,
+  Send,
+  ShieldCheck,
+  type LucideIcon,
+} from "lucide-react";
 import { ConfidenceMeter } from "@/components/aria/ConfidenceMeter";
 import { ContestableGraphPanel } from "@/components/aria/ContestableGraphPanel";
 import { CriticVerdict } from "@/components/aria/CriticVerdict";
@@ -9,16 +17,27 @@ import { EvidenceCard } from "@/components/aria/EvidenceCard";
 import { LiveEventLog } from "@/components/aria/LiveEventLog";
 import { MaxShapleySourceChart } from "@/components/aria/MaxShapleySourceChart";
 import { ReportView } from "@/components/aria/ReportView";
-import { fuseYagerCalibrated } from "@/lib/aria/evidentialFusion";
+import type { MarginPair } from "@/lib/aria/activeMargin";
+import type { CalibratedEvidentialResult } from "@/lib/aria/evidentialFusion";
 import type { FeedbackLabel } from "@/lib/aria/feedback-ranker";
-import { computeMaxShapleyBootstrap } from "@/lib/aria/maxShapley";
+import type { MaxShapleyBootstrapResult } from "@/lib/aria/maxShapley";
 import { PERSONAS } from "@/lib/aria/personas";
-import { extractReasoningModel } from "@/lib/aria/reasoning";
-import type { Run } from "@/lib/aria/types";
-import { Shell } from "./Shell";
-import { deliveries, events, evidence, report, verdict } from "./sample";
+import type { QBAFGraph } from "@/lib/aria/qbaf";
+import { getRecommendationPolicy } from "@/lib/aria/recommendation-policy";
+import type {
+  AgentName,
+  AriaEvent,
+  Delivery,
+  Evidence,
+  FeedbackRankingModel,
+  Run,
+  Verdict,
+} from "@/lib/aria/types";
+import { AppLink, Shell } from "./Shell";
 
-const AGENTS = [
+export type RunTab = "report" | "evidence" | "reasoning" | "activity";
+
+const AGENTS: { name: AgentName; icon: LucideIcon }[] = [
   { name: "Researcher", icon: Search },
   { name: "Validator", icon: FileSearch },
   { name: "Critic", icon: ShieldCheck },
@@ -26,132 +45,201 @@ const AGENTS = [
   { name: "Deliverer", icon: Send },
 ];
 
-export function RunScreen({ run, onHome }: { run: Run; onHome: () => void }) {
-  const live = run.status === "running" || run.status === "pending";
-  const failed = run.status === "failed";
-  const [tab, setTab] = useState(live ? "Activity" : "Report");
-  const [ratings, setRatings] = useState<Record<string, FeedbackLabel>>({});
-  const [tune, setTune] = useState(true);
-  const sources = live ? [] : evidence;
-  const reasoning = useMemo(() => {
-    if (run.status !== "completed") return null;
-    const model = extractReasoningModel(report, evidence);
-    return {
-      graph: model.qbaf,
-      credit: computeMaxShapleyBootstrap(model.keypoints, 500),
-      fusion: fuseYagerCalibrated(model.evidentialInputs),
-    };
-  }, [run.status]);
-  const pair = { domain: "", id: "", title: "", score: 0, clusterId: "", features: [] };
-  const done = live ? 1 : AGENTS.length;
+function AgentSteps({ events, ended }: { events: AriaEvent[]; ended: boolean }) {
+  const states = new Map<AgentName, "running" | "done">();
+  for (const event of events) {
+    if (event.type === "agent.started") states.set(event.agent, "running");
+    if (event.type === "agent.completed") states.set(event.agent, "done");
+  }
+  return (
+    <div className="pipeline">
+      {AGENTS.map(({ name, icon: Icon }) => {
+        const latest = states.get(name);
+        // A run can end while an agent is working, or without needing every agent.
+        const state = latest === "done" ? "done" : latest && !ended ? "running" : "idle";
+        const label =
+          state === "done"
+            ? "Done"
+            : state === "running"
+              ? "Working"
+              : !ended
+                ? "Waiting"
+                : latest
+                  ? "Stopped"
+                  : "Not run";
+        return (
+          <div className={`step ${state}`} key={name}>
+            <span className={`chip ${state === "done" ? "teal" : "violet"}`}>
+              {state === "done" ? <Check size={18} /> : <Icon size={18} />}
+            </span>
+            <span>
+              {name}
+              <br />
+              <span className="meta">{label}</span>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export interface RunScreenProps {
+  run: Run | null;
+  loaded: boolean;
+  error?: string;
+  events: AriaEvent[];
+  evidence: Evidence[];
+  report: string;
+  confidence: number;
+  verdict?: Verdict;
+  retries: number;
+  deliveries: Delivery[];
+  reasoning: {
+    graph: QBAFGraph;
+    credit: MaxShapleyBootstrapResult;
+    fusion: CalibratedEvidentialResult;
+  } | null;
+  tab: RunTab;
+  onTab: (tab: RunTab) => void;
+  feedbackLabels: Record<string, FeedbackLabel>;
+  feedbackModel?: FeedbackRankingModel;
+  feedbackError?: string;
+  onRate: (evidence: Evidence, label: FeedbackLabel) => void;
+  onResetRanking: () => void;
+  marginPair: MarginPair | null;
+  onMarginChoice: (winner: "a" | "b") => void;
+  onMarginSkip: () => void;
+  onHome: () => void;
+}
+
+export function RunScreen({
+  run,
+  loaded,
+  error,
+  events,
+  evidence,
+  report,
+  confidence,
+  verdict,
+  retries,
+  deliveries,
+  reasoning,
+  tab,
+  onTab,
+  feedbackLabels,
+  feedbackModel,
+  feedbackError,
+  onRate,
+  onResetRanking,
+  marginPair,
+  onMarginChoice,
+  onMarginSkip,
+  onHome,
+}: RunScreenProps) {
+  const running = run?.status === "running" || run?.status === "pending";
+  const ended = run?.status === "completed" || run?.status === "failed";
+  const tabs: [RunTab, string][] = [
+    ["report", "Report"],
+    ["evidence", `Evidence ${evidence.length}`],
+    ["reasoning", "Reasoning"],
+    ["activity", "Activity"],
+  ];
 
   return (
     <Shell page="run" onHome={onHome}>
       <header className="top">
-        <div>
-          <button type="button" className="back" onClick={onHome}>
+        <div className="min-w-0">
+          <AppLink href="/" onNavigate={onHome} className="back">
             <ChevronLeft size={16} /> Back to runs
-          </button>
-          <h1>{run.topic}</h1>
-          <p className="sub">
-            {PERSONAS[run.persona].label}, depth {run.depth}, {run.id} · {run.status}
-          </p>
+          </AppLink>
+          <h1>{run?.topic ?? (loaded ? "Run not found" : "Loading…")}</h1>
+          {run && (
+            <p className="sub">
+              {PERSONAS[run.persona].label}, depth {run.depth}, {run.id} · {run.status}
+            </p>
+          )}
         </div>
       </header>
-      {failed && (
+      {error && (
         <p role="alert" className="mb-4 text-destructive">
-          The report provider did not respond.
+          {error}
         </p>
       )}
 
-      <div className="pipeline">
-        {AGENTS.map(({ name, icon: Icon }, i) => {
-          const state = i < done ? "done" : i === done ? "running" : "idle";
-          return (
-            <div className={`step ${state}`} key={name}>
-              <span className={`chip ${state === "done" ? "teal" : "violet"}`}>
-                {state === "done" ? <Check size={18} /> : <Icon size={18} />}
-              </span>
-              <span>
-                {name}
-                <br />
-                <span className="meta">
-                  {state === "done" ? "Done" : state === "running" ? "Working" : "Waiting"}
-                </span>
-              </span>
-            </div>
-          );
-        })}
-      </div>
+      <AgentSteps events={events} ended={ended} />
 
       <div className="grid">
         <div className="stack">
           <div className="seg justify-self-start" role="tablist" aria-label="Run details">
-            {["Report", "Evidence", "Reasoning", "Activity"].map((name) => (
+            {tabs.map(([value, label]) => (
               <button
                 type="button"
                 role="tab"
-                key={name}
-                aria-selected={tab === name}
-                aria-pressed={tab === name}
-                onClick={() => setTab(name)}
+                key={value}
+                aria-selected={tab === value}
+                onClick={() => onTab(value)}
               >
-                {name === "Evidence" ? `Evidence ${sources.length}` : name}
+                {label}
               </button>
             ))}
           </div>
 
-          {tab === "Report" && (
-            <div className="panel">
-              <ReportView
-                markdown={live ? "" : report}
-                streaming={live}
-                failedVerdict={failed}
-                marginPair={
-                  tune && !live
-                    ? {
-                        sourceA: { ...pair, domain: evidence[0].source },
-                        sourceB: { ...pair, domain: evidence[1].source },
-                        margin: 0,
-                      }
-                    : null
-                }
-                onMarginChoice={() => setTune(false)}
-                onMarginSkip={() => setTune(false)}
-              />
+          {/* The report stays laid out for printing, and the reasoning panels for their charts and
+              the user's contested sources. */}
+          <section
+            role="tabpanel"
+            aria-hidden={tab !== "report"}
+            inert={tab !== "report"}
+            className="aria-tabpanel aria-report-tabpanel panel"
+          >
+            <ReportView
+              markdown={report}
+              streaming={running}
+              failedVerdict={run?.status === "failed" && Boolean(report.trim())}
+              marginPair={marginPair}
+              onMarginChoice={onMarginChoice}
+              onMarginSkip={onMarginSkip}
+            />
+          </section>
+
+          <section role="tabpanel" hidden={tab !== "evidence"} className="card">
+            <p className="sub">Ratings affect your next run for this persona.</p>
+            {feedbackModel && (
+              <p className="meta mt-2">
+                Personal ranker: {feedbackModel.positiveCount} useful and{" "}
+                {feedbackModel.negativeCount} not useful ratings.
+              </p>
+            )}
+            <button type="button" className="link mt-3" onClick={onResetRanking}>
+              Reset this persona's learned ranking
+            </button>
+            {feedbackError && (
+              <p role="alert" className="mt-3 text-destructive">
+                {feedbackError}
+              </p>
+            )}
+            <div className="divide-y divide-border">
+              {evidence.length === 0 && (
+                <p className="sub">{ended ? "No sources were kept." : "Waiting for sources…"}</p>
+              )}
+              {evidence.map((item) => (
+                <EvidenceCard
+                  key={item.id}
+                  evidence={item}
+                  feedback={feedbackLabels[item.id]}
+                  onFeedback={(label) => onRate(item, label)}
+                />
+              ))}
             </div>
-          )}
+          </section>
 
-          {tab === "Evidence" && (
-            <section className="card">
-              <p className="sub">Ratings affect your next run for this persona.</p>
-              <button
-                type="button"
-                className="link mt-3"
-                onClick={() =>
-                  window.confirm(
-                    `Reset all saved ${PERSONAS[run.persona].label} ranking feedback?`,
-                  ) && setRatings({})
-                }
-              >
-                Reset this persona's learned ranking
-              </button>
-              <div className="divide-y divide-border">
-                {sources.length === 0 && <p className="sub">Waiting for sources…</p>}
-                {sources.map((item) => (
-                  <EvidenceCard
-                    key={item.id}
-                    evidence={item}
-                    feedback={ratings[item.id]}
-                    onFeedback={(label) => setRatings((all) => ({ ...all, [item.id]: label }))}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Kept mounted so muted and flipped sources survive tab changes, as in the app. */}
-          <div className="stack" hidden={tab !== "Reasoning"}>
+          <section
+            role="tabpanel"
+            aria-hidden={tab !== "reasoning"}
+            inert={tab !== "reasoning"}
+            className="aria-tabpanel stack"
+          >
             <p className="sub">
               See which sources carry the answer, how much uncertainty remains, and how to challenge
               the argument.
@@ -169,51 +257,34 @@ export function RunScreen({ run, onHome }: { run: Run; onHome: () => void }) {
                 </div>
               </>
             ) : (
-              <section className="card">
+              <div className="card">
                 <p className="sub">Reasoning panels will appear after the report is complete.</p>
-              </section>
+              </div>
             )}
-          </div>
+          </section>
 
-          {tab === "Activity" && (
-            <div className="panel">
-              <LiveEventLog
-                events={
-                  live
-                    ? events
-                    : [
-                        ...events,
-                        failed
-                          ? {
-                              type: "run.failed",
-                              error: "The report provider did not respond.",
-                              at: Date.now(),
-                            }
-                          : { type: "run.completed", at: Date.now() },
-                      ]
-                }
-              />
-            </div>
+          {tab === "activity" && (
+            <section role="tabpanel" className="panel">
+              <LiveEventLog events={events} />
+            </section>
           )}
         </div>
 
         <aside className="stack">
           <div className="panel">
-            <ConfidenceMeter score={run.confidence} />
-          </div>
-          <div className="panel">
-            <CriticVerdict
-              verdict={
-                live
-                  ? undefined
-                  : failed
-                    ? { ...verdict, passed: false, score: run.confidence }
-                    : verdict
+            <ConfidenceMeter
+              score={confidence}
+              threshold={
+                run ? getRecommendationPolicy(run.persona, run.depth).minimumConfidence : undefined
               }
-              retries={run.retries}
             />
           </div>
-          <div className="panel">{live ? null : <DeliveryChips deliveries={deliveries} />}</div>
+          <div className="panel">
+            <CriticVerdict verdict={verdict} retries={retries} />
+          </div>
+          <div className="panel">
+            <DeliveryChips deliveries={deliveries} />
+          </div>
         </aside>
       </div>
     </Shell>

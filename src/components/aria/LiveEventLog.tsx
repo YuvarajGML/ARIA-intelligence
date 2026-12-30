@@ -27,14 +27,14 @@ export function LiveEventLog({ events }: { events: AriaEvent[] }) {
       >
         {visibleEvents.map((e, i) => (
           <div key={i} className="flex gap-2">
-            <span className="text-muted-foreground/50 shrink-0">
+            <span className="text-muted-foreground shrink-0">
               {new Date(e.at).toISOString().slice(11, 19)}
             </span>
             <span className={colorFor(e.type)}>{format(e)}</span>
           </div>
         ))}
         {visibleEvents.length === 0 && (
-          <div className="text-muted-foreground/60">awaiting first event…</div>
+          <div className="text-muted-foreground">awaiting first event…</div>
         )}
       </div>
     </div>
