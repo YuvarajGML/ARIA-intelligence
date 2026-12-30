@@ -1,0 +1,36 @@
+{
+  "status": "TEST_PLAN_READY",
+  "taskId": "TODO-9ef532da",
+  "cases": [
+    {
+      "id": "TC-1",
+      "given": "A Telegram bot token and chat ID are configured through TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, and Telegram accepts deliveries.",
+      "when": "A user composing a run selects the Send to Telegram option, offered alongside the Discord option, starts the run, and the report finishes.",
+      "then": "The complete finished report is delivered through the configured bot to the configured chat, the run completes, and its delivery statuses show Telegram as sent in the same way as other channels."
+    },
+    {
+      "id": "TC-2",
+      "given": "Telegram is configured, enforces its limit on the size of a single message, and the run's finished report is longer than that limit.",
+      "when": "A run with Send to Telegram selected finishes its report.",
+      "then": "The configured chat receives the report's entire content, from beginning to end with no portion missing, and Telegram is shown as sent."
+    },
+    {
+      "id": "TC-3",
+      "given": "A required Telegram setting is missing: the bot token, the chat ID, or both.",
+      "when": "A run with Send to Telegram selected finishes its report.",
+      "then": "The research run still completes with its report available, and Telegram is shown as failed in the run's delivery statuses."
+    },
+    {
+      "id": "TC-4",
+      "given": "Telegram is configured but delivery hits a Telegram error: the report is rejected, Telegram cannot be reached, or a later part of a report longer than one message is not accepted.",
+      "when": "A run with Send to Telegram selected finishes its report.",
+      "then": "The research run still completes with its report available, and Telegram is shown as failed, not sent, in the run's delivery statuses."
+    },
+    {
+      "id": "TC-5",
+      "given": "A Telegram bot token and chat ID are configured.",
+      "when": "A run composed without selecting Send to Telegram finishes its report.",
+      "then": "Nothing is delivered to the Telegram chat."
+    }
+  ]
+}
